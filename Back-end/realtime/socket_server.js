@@ -29,13 +29,22 @@ function initSocket(httpServer) {
   });
 
   // Middleware de autenticacao do handshake.
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth && socket.handshake.auth.token;
     if (!token) {
       return next(new Error('UNAUTHENTICATED'));
     }
     try {
       const payload = jwt.verify(token, jwtConfig.secret);
+      // Mesma checagem do middleware HTTP: token de usuario desativado ou
+      // removido nao abre socket.
+      const ativo = await db.Usuario.findOne({
+        where: { idUsuario: payload.sub, ativo: true },
+        attributes: ['idUsuario'],
+      });
+      if (!ativo) {
+        return next(new Error('UNAUTHENTICATED'));
+      }
       socket.user = {
         idUsuario: payload.sub,
         tipo: payload.tipo,
@@ -59,9 +68,11 @@ function initSocket(httpServer) {
         return;
       }
       try {
-        // Mesma regra do REST: so membro entra na sala.
+        // Mesma regra do REST (ensureMembro): so membro de grupo ativo entra
+        // na sala.
         const vinculo = await db.GrupoUsuario.findOne({
           where: { idUsuario: socket.user.idUsuario, idGrupo },
+          include: [{ model: db.Grupo, as: 'grupo', where: { ativo: true }, attributes: [] }],
         });
         if (!vinculo) {
           if (typeof ack === 'function') ack({ ok: false, error: 'FORBIDDEN' });

@@ -5,6 +5,10 @@ import 'package:test_tcc/core/theme/app_spacing.dart';
 import 'package:test_tcc/core/theme/app_typography.dart';
 import 'package:test_tcc/core/utils/formatters.dart';
 import 'package:test_tcc/core/utils/greeting.dart';
+import 'package:test_tcc/data/datasources/session_socket_service.dart';
+import 'package:test_tcc/domain/repositories/auth_repository.dart';
+import 'package:test_tcc/presentation/controllers/extrato_controller.dart';
+import 'package:test_tcc/presentation/pages/extrato/extrato_page.dart';
 import 'package:test_tcc/domain/entities/user.dart';
 import 'package:test_tcc/domain/entities/resumo_financeiro.dart';
 import 'package:test_tcc/presentation/controllers/auth_controller.dart';
@@ -14,11 +18,29 @@ import 'package:test_tcc/presentation/pages/grupos/criar_grupo_page.dart';
 import 'package:test_tcc/presentation/widgets/app_card.dart';
 import 'package:test_tcc/presentation/widgets/section_header.dart';
 import 'package:test_tcc/presentation/widgets/status_badge.dart';
+import 'package:test_tcc/presentation/widgets/user_avatar.dart';
 
 class InicioTab extends StatelessWidget {
   final VoidCallback onVerGrupos;
 
   const InicioTab({super.key, required this.onVerGrupos});
+
+  void _abrirExtrato(BuildContext context, User user) {
+    final repo = context.read<AuthRepository>();
+    final socket = context.read<SessionSocketService>();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChangeNotifierProvider(
+          create: (_) => ExtratoController(
+            repo: repo,
+            financeiroAtualizado: socket.financeiroAtualizado,
+          )..carregar(),
+          child: ExtratoPage(recebeCaronas: user.recebeCaronas),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +61,19 @@ class InicioTab extends StatelessWidget {
             ],
             const SectionHeader(title: 'Ações rápidas'),
             const SizedBox(height: AppSpacing.md),
+            if (user != null) ...[
+              AppCard(
+                onTap: () => _abrirExtrato(context, user),
+                child: _AcaoTile(
+                  icon: Icons.receipt_long_outlined,
+                  titulo: 'Extrato',
+                  subtitulo: user.recebeCaronas
+                      ? 'Gastos e ganhos por semana, mês, ano ou período'
+                      : 'Gastos por semana, mês, ano ou período',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+            ],
             AppCard(
               onTap: () => Navigator.push(
                 context,
@@ -79,11 +114,9 @@ class _Saudacao extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        CircleAvatar(
-          radius: 26,
-          backgroundColor: AppColors.primarySoft,
-          child: const Icon(Icons.person, color: AppColors.primary, size: 28),
-        ),
+        // Foto de perfil do usuário (antes era sempre o ícone padrão, então
+        // trocar a foto no Perfil não mudava nada aqui).
+        UserAvatar(fotoPerfil: user?.fotoPerfil, radius: 26),
         const SizedBox(width: AppSpacing.md),
         Expanded(
           child: Column(
@@ -107,9 +140,9 @@ class _Saudacao extends StatelessWidget {
   }
 }
 
-/// Saldos do usuário conforme o tipo: passageiro vê o total pago; motorista
-/// vê o total recebido e o que ainda tem a receber (por passageiro e carona);
-/// "ambos" vê tudo. Somente leitura: os valores só mudam quando um
+/// Saldos do usuário: todos veem o total pago (o motorista também paga a
+/// parte dele); motorista vê ainda o total recebido e o que tem a receber
+/// (por passageiro e carona). Somente leitura: os valores só mudam quando um
 /// comprovante Pix é importado.
 class _Saldos extends StatelessWidget {
   final User user;
@@ -145,14 +178,19 @@ class _Saldos extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
         ],
-        if (user.pagaCaronas) ...[
-          _CardValor(
-            icone: Icons.north_east,
-            titulo: 'Total pago em caronas',
-            valor: saldoPago,
-          ),
-          if (user.recebeCaronas) const SizedBox(height: AppSpacing.md),
+        // Todos pagam a sua parte: o passageiro via Pix e o motorista no
+        // abastecimento (a parte dele entra aqui ao concluir a carona).
+        _CardValor(
+          icone: Icons.north_east,
+          titulo: 'Total pago em caronas',
+          valor: saldoPago,
+        ),
+        // O que ainda falta pagar (antes só aparecia abrindo cada carona).
+        if (resumo != null && resumo.aPagar.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          _CardAPagar(resumo: resumo),
         ],
+        if (user.recebeCaronas) const SizedBox(height: AppSpacing.md),
         if (user.recebeCaronas) ...[
           _CardValor(
             icone: Icons.south_west,
@@ -212,6 +250,82 @@ class _CardValor extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// O que o passageiro ainda deve: uma linha por carona concluída, com o
+/// motorista e o valor, e o total. Para pagar, ele abre a carona na aba
+/// Caronas.
+class _CardAPagar extends StatelessWidget {
+  final ResumoFinanceiro resumo;
+
+  const _CardAPagar({required this.resumo});
+
+  String _data(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.payments_outlined, color: AppColors.warning, size: 20),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(child: Text('A pagar', style: AppTypography.label)),
+              Text(
+                formatMoeda(resumo.totalAPagar),
+                style: AppTypography.label,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          ...resumo.aPagar.map(
+            (i) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          i.motoristaNome,
+                          style: AppTypography.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          [
+                            _data(i.data),
+                            if (i.destino != null && i.destino!.isNotEmpty)
+                              i.destino!,
+                            if (i.aguardandoConfirmacao)
+                              'comprovante enviado',
+                          ].join(' • '),
+                          style: AppTypography.caption,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(formatMoeda(i.valor), style: AppTypography.label),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Abra a carona na aba Caronas para pagar via Pix e enviar o comprovante.',
+            style: AppTypography.caption,
           ),
         ],
       ),

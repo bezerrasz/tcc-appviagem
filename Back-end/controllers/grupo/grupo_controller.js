@@ -6,9 +6,14 @@ const security = require('../../config/security');
 const { ensureMembro } = require('../../utils/membership');
 
 function validarNome(nome) {
-  if (!nome || nome.trim().length < security.GRUPO_NOME_TAMANHO_MIN) {
+  if (typeof nome !== 'string' || nome.trim().length < security.GRUPO_NOME_TAMANHO_MIN) {
     throw AppError.validation('Dados invalidos.', {
       nome: `Nome do grupo deve ter ao menos ${security.GRUPO_NOME_TAMANHO_MIN} caracteres.`,
+    });
+  }
+  if (nome.trim().length > security.GRUPO_NOME_TAMANHO_MAX) {
+    throw AppError.validation('Dados invalidos.', {
+      nome: `Nome do grupo deve ter no maximo ${security.GRUPO_NOME_TAMANHO_MAX} caracteres.`,
     });
   }
 }

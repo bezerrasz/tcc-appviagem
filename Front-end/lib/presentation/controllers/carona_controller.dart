@@ -65,6 +65,17 @@ class CaronaController extends ChangeNotifier {
     }
   }
 
+  /// Esquece as caronas do usuário anterior (logout). Sem isto, ao entrar com
+  /// outra conta a lista antiga aparecia até o novo GET terminar. Não notifica
+  /// por padrão para poder ser chamado no `dispose()` do `HomeShell`.
+  void limpar({bool notificar = false}) {
+    _caronas = const [];
+    _error = null;
+    _loading = false;
+    _carregouUmaVez = false;
+    if (notificar) notifyListeners();
+  }
+
   @override
   void dispose() {
     _disposed = true;

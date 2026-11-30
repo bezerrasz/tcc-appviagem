@@ -79,7 +79,7 @@ class _CaronaDetalhePageState extends State<CaronaDetalhePage> {
     );
     if (resultado == null || !mounted) return;
 
-    final km = parseMoeda(resultado.km);
+    final km = parseQuilometragem(resultado.km);
     final litro = parseMoeda(resultado.litro);
     final novaChave = resultado.chavePix;
 
@@ -101,16 +101,25 @@ class _CaronaDetalhePageState extends State<CaronaDetalhePage> {
       return;
     }
 
+    // Custos primeiro: antes a chave Pix era gravada antes e, se os custos
+    // falhassem, o perfil ficava alterado pela metade.
+    final ok = await c.atualizarCustos(kmRodados: km, valorLitro: litro);
+    if (!ok) {
+      _feedback(c, false, '');
+      return;
+    }
+
     if (novaChave != chaveAtual) {
       final salvou = await auth.atualizarPerfil(chavePix: novaChave);
       if (!salvou) {
-        _aviso(auth.error ?? 'Não foi possível salvar a chave Pix.');
+        _aviso(
+          'Custos salvos, mas a chave Pix não: '
+          '${auth.error ?? 'tente de novo.'}',
+        );
         return;
       }
     }
-
-    final ok = await c.atualizarCustos(kmRodados: km, valorLitro: litro);
-    _feedback(c, ok, 'Custos e chave Pix atualizados.');
+    _feedback(c, true, 'Custos e chave Pix atualizados.');
   }
 
   String _decimal(double? valor) =>
@@ -124,20 +133,31 @@ class _CaronaDetalhePageState extends State<CaronaDetalhePage> {
   }
 
   Future<void> _concluir(CaronaDetalheController c) async {
+    // Sem passageiro aprovado não há rateio nem cobrança: o backend recusa a
+    // conclusão. Explica e oferece o cancelamento, que é o caminho certo.
+    if (!c.temPassageiroAprovado) {
+      final cancelar = await _confirmar(
+        titulo: 'Nenhum passageiro aprovado',
+        mensagem: 'Para concluir, aprove ao menos um passageiro. Se a viagem '
+            'não teve caroneiros, cancele a carona.',
+        acao: 'Cancelar carona',
+        destrutivo: true,
+      );
+      if (cancelar != true) return;
+      final feito = await c.cancelar();
+      _feedback(c, feito, 'Carona cancelada.');
+      return;
+    }
     if (c.detalhe?.custos == null) {
       _aviso('Informe os km rodados e o valor do litro antes de concluir.');
       return;
     }
     final semChave =
         (context.read<AuthController>().currentUser?.chavePix ?? '').isEmpty;
-    final semPassageiros = (c.detalhe?.ocupadas ?? 0) == 0;
     final ok = await _confirmar(
       titulo: 'Concluir carona?',
       mensagem: 'O valor de cada passageiro aprovado será fixado e eles '
           'poderão pagar via Pix e enviar o comprovante.'
-          '${semPassageiros ? '\n\nAtenção: nenhum passageiro foi aprovado '
-              'nesta carona. Se a viagem não ocorreu com caroneiros, '
-              'considere cancelar em vez de concluir.' : ''}'
           '${semChave ? '\n\nVocê ainda não cadastrou sua chave Pix: '
               'informe-a em "Custos e chave Pix" ou no seu perfil.' : ''}',
       acao: 'Concluir',
@@ -1129,6 +1149,15 @@ class _CustosCard extends StatelessWidget {
                       ),
                       if (souMotorista) ...[
                         const Divider(height: AppSpacing.lg),
+                        // O motorista também paga a parte dele (divisão igual
+                        // para todos), sem Pix: já pagou abastecendo. O valor
+                        // entra no "Total pago em caronas" dele.
+                        _LinhaResumoMotorista(
+                          rotulo: 'Sua parte (paga no abastecimento, sem Pix)',
+                          valor: formatMoeda(c.valorMotorista ?? porPessoa),
+                          cor: AppColors.textPrimary,
+                        ),
+                        const SizedBox(height: 6),
                         _LinhaResumoMotorista(
                           rotulo: c.taxaApp > 0
                               ? 'Bruto dos $pagantes passageiro(s)'

@@ -47,6 +47,20 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DECIMAL(6, 2),
         allowNull: true,
       },
+      // Parte do motorista no rateio, fixada na conclusao (mesmo valor por
+      // pessoa dos passageiros). Ele nao faz Pix: ja pagou abastecendo. O
+      // valor entra no saldoPago dele, para mostrar o que gastou. Nula ate
+      // a carona ser concluida.
+      valorMotorista: {
+        type: DataTypes.DECIMAL(10, 2),
+        allowNull: true,
+      },
+      // Quando a carona foi concluida. Data em que a parte do motorista entra
+      // no extrato dele (gastos por periodo). Nula enquanto nao concluida.
+      dataConclusao: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
       data: {
         type: DataTypes.DATE,
         allowNull: false,

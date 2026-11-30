@@ -57,10 +57,13 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.STRING(255),
         allowNull: true,
       },
-      // Saldos em reais, alterados so quando um comprovante Pix e importado:
-      // saldoPago = total pago como passageiro; saldoRecebido = total recebido
-      // como motorista. DECIMAL vem como string do MySQL: quem monta o JSON
-      // converte com Number().
+      // Saldos em reais:
+      // saldoPago = total pago em caronas: como passageiro (quando o motorista
+      // confirma o Pix) e, como motorista, a propria parte do rateio (somada
+      // ao concluir a carona; ele nao faz Pix, ja pagou abastecendo).
+      // saldoRecebido = total recebido como motorista (Pix confirmados).
+      // DECIMAL vem como string do MySQL: quem monta o JSON converte com
+      // Number().
       saldoPago: {
         type: DataTypes.DECIMAL(10, 2),
         allowNull: false,

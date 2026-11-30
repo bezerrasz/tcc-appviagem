@@ -185,18 +185,22 @@ class _PerfilTabState extends State<PerfilTab> {
                         onEdit: () => _editarChavePix(user),
                       ),
                     ],
-                    const Divider(height: 1),
-                    _InfoRow(
-                      icon: Icons.directions_car_outlined,
-                      label: 'Carro',
-                      value: carroAtivo != null
-                          ? '${carroAtivo.descricao} • ${carroAtivo.placa}'
-                          : 'Nenhum carro ativo',
-                      onEdit: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const CarrosPage()),
+                    // Só motorista tem carro (o backend recusa o cadastro de
+                    // carro para conta só de passageiro).
+                    if (user.recebeCaronas) ...[
+                      const Divider(height: 1),
+                      _InfoRow(
+                        icon: Icons.directions_car_outlined,
+                        label: 'Carro',
+                        value: carroAtivo != null
+                            ? '${carroAtivo.descricao} • ${carroAtivo.placa}'
+                            : 'Nenhum carro ativo',
+                        onEdit: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const CarrosPage()),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

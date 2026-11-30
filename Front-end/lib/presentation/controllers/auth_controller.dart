@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:test_tcc/data/datasources/auth_interceptor.dart';
 import 'package:test_tcc/core/config/app_constants.dart';
 import 'package:test_tcc/domain/entities/user.dart';
 import 'package:test_tcc/domain/failures/auth_failure.dart';
@@ -7,6 +10,7 @@ import 'package:test_tcc/domain/usecases/atualizar_perfil_usecase.dart';
 import 'package:test_tcc/domain/usecases/login_usecase.dart';
 import 'package:test_tcc/domain/usecases/logout_usecase.dart';
 import 'package:test_tcc/domain/usecases/register_usecase.dart';
+import 'package:test_tcc/domain/usecases/restaurar_sessao_usecase.dart';
 
 class AuthController extends ChangeNotifier {
   final LoginUseCase _loginUseCase;
@@ -14,6 +18,8 @@ class AuthController extends ChangeNotifier {
   final LogoutUseCase _logoutUseCase;
   final AtualizarPerfilUseCase _atualizarPerfilUseCase;
   final AtualizarFotoPerfilUseCase _atualizarFotoPerfilUseCase;
+  final RestaurarSessaoUseCase? _restaurarSessaoUseCase;
+  StreamSubscription<void>? _expiracao;
 
   AuthController({
     required LoginUseCase loginUseCase,
@@ -21,17 +27,70 @@ class AuthController extends ChangeNotifier {
     required LogoutUseCase logoutUseCase,
     required AtualizarPerfilUseCase atualizarPerfilUseCase,
     required AtualizarFotoPerfilUseCase atualizarFotoPerfilUseCase,
+    RestaurarSessaoUseCase? restaurarSessaoUseCase,
+    Stream<void>? sessaoExpirada,
   })  : _loginUseCase = loginUseCase,
         _registerUseCase = registerUseCase,
         _logoutUseCase = logoutUseCase,
         _atualizarPerfilUseCase = atualizarPerfilUseCase,
-        _atualizarFotoPerfilUseCase = atualizarFotoPerfilUseCase;
+        _atualizarFotoPerfilUseCase = atualizarFotoPerfilUseCase,
+        _restaurarSessaoUseCase = restaurarSessaoUseCase,
+        // Com sessão salva, a primeira tela é o carregamento (e não o login
+        // piscando antes de restaurar).
+        _restaurando = restaurarSessaoUseCase?.temSessaoSalva ?? false {
+    _expiracao = sessaoExpirada?.listen((_) => _aoExpirarSessao());
+  }
 
   User? _currentUser;
   String? _error;
+  bool _restaurando;
+  String? _aviso;
 
   User? get currentUser => _currentUser;
   String? get error => _error;
+
+  /// True enquanto confere a sessão salva na abertura do app.
+  bool get restaurando => _restaurando;
+
+  /// Aviso a mostrar uma vez na tela de login (ex.: sessão expirada). Lido e
+  /// apagado de uma vez, para não reaparecer.
+  String? consumirAviso() {
+    final aviso = _aviso;
+    _aviso = null;
+    return aviso;
+  }
+
+  /// Recupera o usuário do token salvo (reabrir o app ou recarregar a página).
+  Future<void> restaurarSessao() async {
+    final usecase = _restaurarSessaoUseCase;
+    if (usecase == null || !usecase.temSessaoSalva) {
+      if (_restaurando) {
+        _restaurando = false;
+        notifyListeners();
+      }
+      return;
+    }
+    _restaurando = true;
+    try {
+      final user = await usecase();
+      // Se o usuário logou manualmente enquanto isso, vale o login dele.
+      _currentUser ??= user;
+    } finally {
+      _restaurando = false;
+      notifyListeners();
+    }
+  }
+
+  // O servidor recusou o token (expirou ou a conta foi desativada): volta para
+  // o login explicando o motivo, em vez de deixar tudo falhar como "sem
+  // conexão".
+  void _aoExpirarSessao() {
+    if (_currentUser == null) return;
+    _currentUser = null;
+    _error = null;
+    _aviso = mensagemSessaoExpirada;
+    notifyListeners();
+  }
   bool get isAuthenticated => _currentUser != null;
   bool get isAdmin => _currentUser?.email == AppConstants.adminEmail;
 
@@ -127,6 +186,12 @@ class AuthController extends ChangeNotifier {
     _currentUser = null;
     _error = null;
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _expiracao?.cancel();
+    super.dispose();
   }
 
   void clearError() {

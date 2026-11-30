@@ -7,6 +7,9 @@ const base = {
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT) || 3306,
   dialect: process.env.DB_DIALECT || 'mysql',
+  // Cada consulta SQL era impressa no console, afogando os logs de erro.
+  // DB_LOGGING=true no .env volta a mostrar as consultas.
+  logging: process.env.DB_LOGGING === 'true' ? console.log : false,
 };
 
 module.exports = {

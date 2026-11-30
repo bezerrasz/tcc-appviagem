@@ -68,43 +68,13 @@ class _GrupoDetalhePageState extends State<GrupoDetalhePage> {
 
   Future<void> _anunciarCarona(GrupoDetalheController c) async {
     if (c.enviando) return;
-    final destinoController = TextEditingController();
+    // O diálogo é dono do próprio TextEditingController: descartá-lo aqui,
+    // logo após o pop, quebrava o TextField ainda em animação de saída
+    // ("TextEditingController was used after being disposed").
     final destino = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Anunciar carona'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Diga para onde você vai sair. Os membros do grupo poderão pedir '
-              'uma vaga, e você aprova quem entra.',
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: destinoController,
-              autofocus: true,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Destino (ex.: Faculdade às 18h)',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, destinoController.text.trim()),
-            child: const Text('Anunciar'),
-          ),
-        ],
-      ),
+      builder: (_) => const _DialogoAnunciar(),
     );
-    destinoController.dispose();
     if (destino == null || !mounted) return; // cancelou
     final ok = await c.anunciarCarona(destino: destino.isEmpty ? null : destino);
     if (!mounted) return;
@@ -123,7 +93,8 @@ class _GrupoDetalhePageState extends State<GrupoDetalhePage> {
   void _abrirCarona(int idCarona) {
     final repo = context.read<CaronaRepository>();
     final sessionSocket = context.read<SessionSocketService>();
-    final userId = context.read<AuthController>().currentUser?.idUsuario;
+    final user = context.read<AuthController>().currentUser;
+    final userId = user?.idUsuario;
     if (userId == null) return;
     Navigator.push(
       context,
@@ -133,6 +104,7 @@ class _GrupoDetalhePageState extends State<GrupoDetalhePage> {
             repo: repo,
             idCarona: idCarona,
             currentUserId: userId,
+            podeSerPassageiro: user?.pagaCaronas ?? true,
             sessionSocket: sessionSocket,
           )..iniciar(),
           child: const CaronaDetalhePage(),
@@ -869,6 +841,63 @@ class _AdicionarMembroSheetState extends State<_AdicionarMembroSheet> {
           onTap: _adicionandoId == null ? () => _adicionar(u) : null,
         );
       },
+    );
+  }
+}
+
+/// Diálogo do anúncio de carona: pede o destino (opcional) e devolve o texto
+/// digitado (vazio = sem destino) ou null se cancelar.
+class _DialogoAnunciar extends StatefulWidget {
+  const _DialogoAnunciar();
+
+  @override
+  State<_DialogoAnunciar> createState() => _DialogoAnunciarState();
+}
+
+class _DialogoAnunciarState extends State<_DialogoAnunciar> {
+  final _destino = TextEditingController();
+
+  @override
+  void dispose() {
+    _destino.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Anunciar carona'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Diga para onde você vai sair. Os membros do grupo poderão pedir '
+            'uma vaga, e você aprova quem entra.',
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextField(
+            controller: _destino,
+            autofocus: true,
+            // Mesmo limite do backend (CARONA_DESTINO_MAX).
+            maxLength: 120,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Destino (ex.: Faculdade às 18h)',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _destino.text.trim()),
+          child: const Text('Anunciar'),
+        ),
+      ],
     );
   }
 }

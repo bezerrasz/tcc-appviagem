@@ -55,6 +55,15 @@ function tratarErro(res, err, tag) {
       details: err.details,
     });
   }
+  // Ex.: clique duplo em "pedir" cria o mesmo vinculo duas vezes ao mesmo
+  // tempo; o indice unico (idCarona, idPassageiro) barra o segundo.
+  if (err.name === 'SequelizeUniqueConstraintError') {
+    return res.status(409).json({
+      error: 'CONFLICT',
+      message: 'Voce ja pediu esta carona.',
+      details: null,
+    });
+  }
   console.error(tag, err);
   return res.status(500).json({
     error: 'INTERNAL',
@@ -65,6 +74,20 @@ function tratarErro(res, err, tag) {
 // Carona ativa por id, ou 404. Sem includes (uso em mutacoes simples).
 async function buscarCarona(idCarona) {
   const carona = await db.Carona.findOne({ where: { idCarona, ativo: true } });
+  if (!carona) {
+    throw AppError.notFound('Carona nao encontrada.');
+  }
+  return carona;
+}
+
+// Carona ativa travada (SELECT ... FOR UPDATE) dentro de [t], ou 404. Usada
+// pelas operacoes que mudam o estado da carona, para que nao se cruzem.
+async function buscarCaronaTravada(idCarona, t) {
+  const carona = await db.Carona.findOne({
+    where: { idCarona, ativo: true },
+    transaction: t,
+    lock: t.LOCK.UPDATE,
+  });
   if (!carona) {
     throw AppError.notFound('Carona nao encontrada.');
   }
@@ -143,6 +166,14 @@ function montarDetalhe(carona, idViewer) {
     if (valorFixado != null) {
       custos.valorPorPassageiro = valorFixado;
     }
+  }
+
+  // Parte do motorista: a fixada na conclusao ou, enquanto aberta, a mesma
+  // previsao de valor por pessoa (null sem passageiro aprovado).
+  if (custos) {
+    custos.valorMotorista = carona.valorMotorista != null
+      ? Number(carona.valorMotorista)
+      : custos.valorPorPassageiro;
   }
 
   return {
@@ -227,7 +258,7 @@ async function anunciar(req, res) {
     }
 
     // Destino opcional, mas se vier precisa ter tamanho minimo.
-    const destino = (req.body.destino || '').trim();
+    const destino = (typeof req.body.destino === 'string' ? req.body.destino : '').trim();
     if (destino && destino.length < security.CARONA_DESTINO_MIN) {
       throw AppError.validation('Destino invalido.', {
         destino: `Destino deve ter ao menos ${security.CARONA_DESTINO_MIN} caracteres.`,
@@ -300,10 +331,20 @@ async function anunciar(req, res) {
 
 // Passageiro pede para entrar numa carona aberta. Cria (ou revive, se antes
 // recusado) o vinculo como 'pendente'. Nao ocupa vaga ate o motorista aprovar.
+// A carona fica travada durante a operacao (como em concluir/cancelar): sem a
+// trava, um pedido podia entrar numa carona que acabou de ser concluida.
 async function pedir(req, res) {
+  let t;
+  let idCarona;
+  let carona;
   try {
-    const idCarona = parseIdCarona(req);
-    const carona = await buscarCarona(idCarona);
+    idCarona = parseIdCarona(req);
+    if (!security.CARONA_TIPOS_PASSAGEIRO.includes(req.user.tipo)) {
+      throw AppError.forbidden('Sua conta e apenas de motorista: nao pode pedir vaga em caronas.');
+    }
+
+    t = await db.sequelize.transaction();
+    carona = await buscarCaronaTravada(idCarona, t);
     await ensureMembro(req.user.idUsuario, carona.idGrupo);
 
     if (carona.status !== STATUS.ABERTA) {
@@ -315,21 +356,28 @@ async function pedir(req, res) {
 
     const existente = await db.CaronaUsuario.findOne({
       where: { idCarona, idPassageiro: req.user.idUsuario },
+      transaction: t,
     });
     if (existente) {
       if (existente.status !== PSTATUS.RECUSADO) {
         throw AppError.conflict('Voce ja pediu esta carona.');
       }
       existente.status = PSTATUS.PENDENTE;
-      await existente.save();
+      await existente.save({ transaction: t });
     } else {
       await db.CaronaUsuario.create({
         idCarona,
         idPassageiro: req.user.idUsuario,
         status: PSTATUS.PENDENTE,
-      });
+      }, { transaction: t });
     }
+    await t.commit();
+  } catch (err) {
+    if (t && !t.finished) await t.rollback().catch(() => {});
+    return tratarErro(res, err, '[carona_controller.pedir]');
+  }
 
+  try {
     await emitirAtualizacao(req, idCarona, carona.idGrupo);
     return await responderDetalhe(req, res, idCarona);
   } catch (err) {
@@ -338,10 +386,16 @@ async function pedir(req, res) {
 }
 
 // Passageiro cancela o proprio pedido (remove o vinculo). Pode reenviar depois.
+// Travada como pedir/concluir: sem a trava, um aprovado que saisse no meio da
+// conclusao ficava fora da cobranca, mas ja contado na divisao do rateio.
 async function cancelarPedido(req, res) {
+  let t;
+  let idCarona;
+  let carona;
   try {
-    const idCarona = parseIdCarona(req);
-    const carona = await buscarCarona(idCarona);
+    idCarona = parseIdCarona(req);
+    t = await db.sequelize.transaction();
+    carona = await buscarCaronaTravada(idCarona, t);
     await ensureMembro(req.user.idUsuario, carona.idGrupo);
 
     // Trava de Segurança: Bloqueia o cancelamento se a carona não estiver ABERTA
@@ -351,6 +405,7 @@ async function cancelarPedido(req, res) {
 
     const vinculo = await db.CaronaUsuario.findOne({
       where: { idCarona, idPassageiro: req.user.idUsuario },
+      transaction: t,
     });
     
     if (!vinculo) {
@@ -358,8 +413,14 @@ async function cancelarPedido(req, res) {
     }
     
     // Se a carona está aberta, o cancelamento é permitido
-    await vinculo.destroy();
+    await vinculo.destroy({ transaction: t });
+    await t.commit();
+  } catch (err) {
+    if (t && !t.finished) await t.rollback().catch(() => {});
+    return tratarErro(res, err, '[carona_controller.cancelarPedido]');
+  }
 
+  try {
     await emitirAtualizacao(req, idCarona, carona.idGrupo, [req.user.idUsuario]);
     return await responderDetalhe(req, res, idCarona);
   } catch (err) {
@@ -695,9 +756,23 @@ async function verComprovante(req, res) {
 // Editavel enquanto a carona esta aberta; os dois vem juntos, porque o total da
 // viagem so existe com ambos. Devolve o detalhe com o rateio recalculado.
 async function atualizarCustos(req, res) {
+  let t;
+  let idCarona;
+  let carona;
   try {
-    const idCarona = parseIdCarona(req);
-    const carona = await buscarCarona(idCarona);
+    idCarona = parseIdCarona(req);
+    // Travada como em concluir(): sem isso, um PATCH de custos que lesse a
+    // carona ainda 'aberta' podia gravar km/litro depois da conclusao, com o
+    // valorDevido dos passageiros ja fixado pelos valores antigos.
+    t = await db.sequelize.transaction();
+    carona = await db.Carona.findOne({
+      where: { idCarona, ativo: true },
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+    if (!carona) {
+      throw AppError.notFound('Carona nao encontrada.');
+    }
     await ensureMembro(req.user.idUsuario, carona.idGrupo);
 
     if (carona.idMotorista !== req.user.idUsuario) {
@@ -729,8 +804,14 @@ async function atualizarCustos(req, res) {
       throw AppError.validation('Dados invalidos.', erros);
     }
 
-    await carona.update({ kmRodados: km, valorLitro: litro });
+    await carona.update({ kmRodados: km, valorLitro: litro }, { transaction: t });
+    await t.commit();
+  } catch (err) {
+    if (t && !t.finished) await t.rollback().catch(() => {});
+    return tratarErro(res, err, '[carona_controller.atualizarCustos]');
+  }
 
+  try {
     await emitirAtualizacao(req, idCarona, carona.idGrupo);
     return await responderDetalhe(req, res, idCarona);
   } catch (err) {
@@ -738,8 +819,9 @@ async function atualizarCustos(req, res) {
   }
 }
 
-// So o motorista conclui, somente enquanto a carona esta 'aberta' e depois de
-// informar os custos. Na conclusao o rateio e fixado: cada passageiro aprovado
+// So o motorista conclui, somente enquanto a carona esta 'aberta', com ao menos
+// um passageiro aprovado e depois de informar os custos. Sem passageiros, a
+// carona deve ser cancelada. Na conclusao o rateio e fixado: cada passageiro aprovado
 // passa a dever valorDevido (pendente ate importar o comprovante Pix). Tudo
 // numa transacao com a carona travada, para nao concluir duas vezes nem
 // aprovar alguem no meio do calculo.
@@ -767,35 +849,50 @@ async function concluir(req, res) {
     if (carona.status !== STATUS.ABERTA) {
       throw AppError.conflict('So caronas abertas podem ser concluidas.');
     }
-    if (carona.kmRodados == null || carona.valorLitro == null) {
-      throw AppError.validation(security.CARONA_CUSTOS_OBRIGATORIOS_MSG);
-    }
 
+    // Sem passageiro aprovado nao ha o que ratear nem cobrar: concluir assim
+    // so criava uma carona "concluida" vazia. Conferido antes dos custos, para
+    // o motorista sozinho nao ser mandado preencher km/litro a toa. A contagem
+    // roda com a carona travada, entao um passageiro saindo ao mesmo tempo
+    // nao escapa da regra.
     const aprovados = await db.CaronaUsuario.count({
       where: { idCarona, status: PSTATUS.APROVADO },
       transaction: t,
     });
-    if (aprovados > 0) {
-      const carro = carona.idCarro
-        ? await db.Carro.findByPk(carona.idCarro, {
-            attributes: ['consumoMedio'],
-            transaction: t,
-          })
-        : null;
-      // Mesmo calculo exibido no detalhe: total / (aprovados + motorista),
-      // usando o consumoMedio real do veiculo cadastrado.
-      const custos = calcularCustos({
-        kmRodados: carona.kmRodados,
-        valorLitro: carona.valorLitro,
-        passageiros: aprovados + 1,
-        consumoMedio: carro ? carro.consumoMedio : null,
-      });
-      if (custos && custos.valorPorPassageiro > 0) {
-        await db.CaronaUsuario.update(
-          { valorDevido: custos.valorPorPassageiro },
-          { where: { idCarona, status: PSTATUS.APROVADO }, transaction: t },
-        );
-      }
+    if (aprovados === 0) {
+      throw AppError.conflict(security.CARONA_SEM_PASSAGEIROS_MSG);
+    }
+    if (carona.kmRodados == null || carona.valorLitro == null) {
+      throw AppError.validation(security.CARONA_CUSTOS_OBRIGATORIOS_MSG);
+    }
+
+    const carro = carona.idCarro
+      ? await db.Carro.findByPk(carona.idCarro, {
+          attributes: ['consumoMedio'],
+          transaction: t,
+        })
+      : null;
+    // Mesmo calculo exibido no detalhe: total / (aprovados + motorista),
+    // usando o consumoMedio real do veiculo cadastrado.
+    const custos = calcularCustos({
+      kmRodados: carona.kmRodados,
+      valorLitro: carona.valorLitro,
+      passageiros: aprovados + 1,
+      consumoMedio: carro ? carro.consumoMedio : null,
+    });
+    if (custos && custos.valorPorPassageiro > 0) {
+      await db.CaronaUsuario.update(
+        { valorDevido: custos.valorPorPassageiro },
+        { where: { idCarona, status: PSTATUS.APROVADO }, transaction: t },
+      );
+      // O motorista tambem paga a parte dele (divisao igual para todos). Ele
+      // nao faz Pix, ja pagou abastecendo: a parte fica registrada na carona
+      // e entra no saldoPago dele, para mostrar o que gastou.
+      carona.valorMotorista = custos.valorPorPassageiro;
+      await db.Usuario.increment(
+        { saldoPago: custos.valorPorPassageiro },
+        { where: { idUsuario: carona.idMotorista }, transaction: t },
+      );
     }
 
     // Pedidos ainda nao avaliados nao podem continuar "pendentes" numa carona
@@ -806,6 +903,8 @@ async function concluir(req, res) {
     );
 
     carona.status = STATUS.CONCLUIDA;
+    // Quando a parte do motorista foi "paga" (entra no extrato dele nesta data).
+    carona.dataConclusao = new Date();
     await carona.save({ transaction: t });
     await t.commit();
   } catch (err) {
@@ -826,9 +925,23 @@ async function concluir(req, res) {
 
 // So o motorista cancela a carona, enquanto ela esta 'aberta'.
 async function cancelar(req, res) {
+  let t;
+  let idCarona;
+  let carona;
   try {
-    const idCarona = parseIdCarona(req);
-    const carona = await buscarCarona(idCarona);
+    idCarona = parseIdCarona(req);
+    // Travada como em concluir(): sem a trava, um cancelar e um concluir
+    // simultaneos podiam terminar com a carona 'cancelada' mas com o
+    // valorDevido dos passageiros ja cobrado pela conclusao.
+    t = await db.sequelize.transaction();
+    carona = await db.Carona.findOne({
+      where: { idCarona, ativo: true },
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+    if (!carona) {
+      throw AppError.notFound('Carona nao encontrada.');
+    }
     await ensureMembro(req.user.idUsuario, carona.idGrupo);
 
     if (carona.idMotorista !== req.user.idUsuario) {
@@ -839,8 +952,14 @@ async function cancelar(req, res) {
     }
 
     carona.status = STATUS.CANCELADA;
-    await carona.save();
+    await carona.save({ transaction: t });
+    await t.commit();
+  } catch (err) {
+    if (t && !t.finished) await t.rollback().catch(() => {});
+    return tratarErro(res, err, '[carona_controller.cancelar]');
+  }
 
+  try {
     await emitirAtualizacao(req, idCarona, carona.idGrupo);
     return await responderDetalhe(req, res, idCarona);
   } catch (err) {

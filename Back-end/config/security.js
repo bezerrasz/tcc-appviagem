@@ -8,9 +8,17 @@ module.exports = {
   IDADE_MINIMA: 18,
   SENHA_TAMANHO_MIN: 8,
   NOME_TAMANHO_MIN: 2,
+  // Limites maximos espelham o tamanho das colunas no banco (usuario.nome
+  // VARCHAR(120), usuario.email VARCHAR(180), grupo.nome VARCHAR(120)). Sem
+  // eles, um texto maior estoura no MySQL e vira erro 500.
+  NOME_TAMANHO_MAX: 120,
+  EMAIL_TAMANHO_MAX: 180,
+  // bcrypt so considera os primeiros 72 bytes da senha.
+  SENHA_TAMANHO_MAX: 72,
   CPF_TAMANHO: 11,
   EMAIL_REGEX: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
   GRUPO_NOME_TAMANHO_MIN: 3,
+  GRUPO_NOME_TAMANHO_MAX: 120,
   // Chave Pix: no maximo 77 caracteres (o tamanho da maior chave, e-mail).
   CHAVE_PIX_MAX: 77,
   MENSAGEM_TAMANHO_MIN: 1,
@@ -76,12 +84,20 @@ module.exports = {
   // Tipos de usuario aptos a dirigir/anunciar uma carona (subconjunto do enum
   // usuario.tipo). Passageiro puro nao pode anunciar.
   CARONA_TIPOS_MOTORISTA: ['motorista', 'ambos'],
+  // Tipos aptos a pedir vaga numa carona. Quem se cadastrou so como motorista
+  // nao entra como passageiro.
+  CARONA_TIPOS_PASSAGEIRO: ['passageiro', 'ambos'],
   // Regras do carro. ano maximo e calculado no validator (ano atual + 1).
   CARRO_TEXTO_MIN: 2,
+  // Tamanho das colunas carro.marca/modelo (VARCHAR(60)) e carro.cor (VARCHAR(30)).
+  CARRO_MARCA_MAX: 60,
+  CARRO_MODELO_MAX: 60,
+  CARRO_COR_MAX: 30,
   CARRO_ANO_MIN: 1900,
   // Capacidade total do carro (motorista incluso). O limite de passageiros de
   // uma carona e capacidade - 1.
   CARRO_CAPACIDADE_MIN: 2,
+  CARRO_CAPACIDADE_MAX: 50,
   // Placa BR apos remover separadores e upcase: antiga AAA9999 e Mercosul
   // AAA9A99 sao cobertas por 3 letras + digito + (digito|letra) + 2 digitos.
   CARRO_PLACA_REGEX: /^[A-Z]{3}[0-9][0-9A-Z][0-9]{2}$/,
@@ -106,6 +122,10 @@ module.exports = {
     'image/webp': '.webp',
     'application/pdf': '.pdf',
   },
+  // Mensagem quando o motorista tenta concluir sem nenhum passageiro aprovado.
+  // Sem passageiro nao ha rateio nem cobranca: a carona deve ser cancelada.
+  CARONA_SEM_PASSAGEIROS_MSG:
+    'Aprove ao menos um passageiro para concluir a carona. Se a viagem nao teve caroneiros, cancele a carona.',
   // Mensagem quando o motorista tenta concluir sem informar os custos.
   CARONA_CUSTOS_OBRIGATORIOS_MSG:
     'Informe os km rodados e o valor do litro antes de concluir a carona.',

@@ -21,12 +21,20 @@ class _LoginPageState extends State<LoginPage> {
   final _identifierController = TextEditingController();
   final _senhaController = TextEditingController();
   bool _submitting = false;
+  // Aviso de quando o app voltou sozinho para o login (ex.: sessão expirou).
+  // Fica num banner na tela: como SnackBar, ele ia para a fila e só aparecia
+  // depois do novo login, já na tela inicial.
+  String? _aviso;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<AuthController>().clearError();
+      if (!mounted) return;
+      final auth = context.read<AuthController>();
+      auth.clearError();
+      final aviso = auth.consumirAviso();
+      if (aviso != null) setState(() => _aviso = aviso);
     });
   }
 
@@ -41,7 +49,10 @@ class _LoginPageState extends State<LoginPage> {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     setState(() => _submitting = false);
-    setState(() => _submitting = true);
+    setState(() {
+      _submitting = true;
+      _aviso = null;
+    });
     await context.read<AuthController>().login(
       identifier: _identifierController.text,
       password: _senhaController.text,
@@ -62,7 +73,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final erro = context.watch<AuthController>().error;
+    final erro = context.watch<AuthController>().error ?? _aviso;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),

@@ -32,10 +32,12 @@ function tratarErro(res, err, tag) {
 // de erros por campo (mesmo formato do cadastro de usuario).
 function validarCarro(input) {
   const erros = {};
-  const marca = (input.marca || '').trim();
-  const modelo = (input.modelo || '').trim();
-  const cor = (input.cor || '').trim();
-  const placa = (input.placa || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  // So strings: numero/objeto no body quebrava o .trim() e virava erro 500.
+  const texto = (v) => (typeof v === 'string' ? v : '');
+  const marca = texto(input.marca).trim();
+  const modelo = texto(input.modelo).trim();
+  const cor = texto(input.cor).trim();
+  const placa = texto(input.placa).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
   const ano = Number(input.anoFabricacao);
   const anoMax = new Date().getFullYear() + 1;
   const capacidade = Number(input.capacidade);
@@ -43,12 +45,18 @@ function validarCarro(input) {
 
   if (marca.length < security.CARRO_TEXTO_MIN) {
     erros.marca = `Marca deve ter ao menos ${security.CARRO_TEXTO_MIN} caracteres.`;
+  } else if (marca.length > security.CARRO_MARCA_MAX) {
+    erros.marca = `Marca deve ter no maximo ${security.CARRO_MARCA_MAX} caracteres.`;
   }
   if (modelo.length < security.CARRO_TEXTO_MIN) {
     erros.modelo = `Modelo deve ter ao menos ${security.CARRO_TEXTO_MIN} caracteres.`;
+  } else if (modelo.length > security.CARRO_MODELO_MAX) {
+    erros.modelo = `Modelo deve ter no maximo ${security.CARRO_MODELO_MAX} caracteres.`;
   }
   if (cor.length < security.CARRO_TEXTO_MIN) {
     erros.cor = `Cor deve ter ao menos ${security.CARRO_TEXTO_MIN} caracteres.`;
+  } else if (cor.length > security.CARRO_COR_MAX) {
+    erros.cor = `Cor deve ter no maximo ${security.CARRO_COR_MAX} caracteres.`;
   }
   if (!Number.isInteger(ano) || ano < security.CARRO_ANO_MIN || ano > anoMax) {
     erros.anoFabricacao = `Ano deve estar entre ${security.CARRO_ANO_MIN} e ${anoMax}.`;
@@ -58,6 +66,8 @@ function validarCarro(input) {
   }
   if (!Number.isInteger(capacidade) || capacidade < security.CARRO_CAPACIDADE_MIN) {
     erros.capacidade = `Capacidade deve ser de ao menos ${security.CARRO_CAPACIDADE_MIN} (motorista incluso).`;
+  } else if (capacidade > security.CARRO_CAPACIDADE_MAX) {
+    erros.capacidade = `Capacidade deve ser de no maximo ${security.CARRO_CAPACIDADE_MAX}.`;
   }
   if (!Number.isFinite(consumoMedio) || consumoMedio <= 0) {
     erros.consumoMedio = `Consumo medio deve ser um numero positivo.`;
@@ -84,15 +94,6 @@ function carroPayload(carro) {
   };
 }
 
-// Carro do usuario logado, ou 404 se nao existir/nao for dele.
-async function buscarMeuCarro(idUsuario, idCarro) {
-  const carro = await db.Carro.findOne({ where: { idCarro, idUsuario } });
-  if (!carro) {
-    throw AppError.notFound('Carro nao encontrado.');
-  }
-  return carro;
-}
-
 async function listar(req, res) {
   try {
     const carros = await db.Carro.findAll({
@@ -110,6 +111,10 @@ async function listar(req, res) {
 async function criar(req, res) {
   const t = await db.sequelize.transaction();
   try {
+    // Conta so de passageiro nao anuncia carona, entao nao tem por que ter carro.
+    if (!security.CARONA_TIPOS_MOTORISTA.includes(req.user.tipo)) {
+      throw AppError.forbidden('Apenas motoristas podem cadastrar carros.');
+    }
     const dados = validarCarro(req.body);
     const idUsuario = req.user.idUsuario;
 
@@ -247,13 +252,69 @@ async function atualizar(req, res) {
 
 // Exclui um carro. A FK carona.idCarro tem ON DELETE SET NULL, entao o
 // historico das caronas e preservado (apenas perde a referencia ao carro).
+// Caronas ainda abertas dependem do carro (vagas = capacidade - 1 e consumo
+// medio do rateio): excluir no meio da viagem zerava as vagas e fazia o
+// rateio cair no consumo padrao. Por isso a exclusao e bloqueada nesse caso.
+// Se o carro excluido era o ativo, o mais recente restante passa a ser o
+// ativo, mantendo o invariante "tem carro => tem um ativo".
 async function excluir(req, res) {
+  let t;
   try {
     const idCarro = parseIdCarro(req);
-    const carro = await buscarMeuCarro(req.user.idUsuario, idCarro);
-    await carro.destroy();
+    const idUsuario = req.user.idUsuario;
+    t = await db.sequelize.transaction();
+
+    // Mesmo cadeado de criar/ativar: serializa as operacoes de carro do usuario.
+    await db.Usuario.findOne({
+      where: { idUsuario },
+      attributes: ['idUsuario'],
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+
+    const carro = await db.Carro.findOne({
+      where: { idCarro, idUsuario },
+      transaction: t,
+    });
+    if (!carro) {
+      throw AppError.notFound('Carro nao encontrado.');
+    }
+
+    const abertas = await db.Carona.count({
+      where: {
+        idCarro,
+        ativo: true,
+        status: security.CARONA_STATUS.ABERTA,
+      },
+      transaction: t,
+    });
+    if (abertas > 0) {
+      throw AppError.conflict(
+        'Este carro esta em uma carona aberta. Conclua ou cancele a carona antes de exclui-lo.',
+      );
+    }
+
+    const eraAtivo = carro.ativo;
+    await carro.destroy({ transaction: t });
+
+    if (eraAtivo) {
+      const proximo = await db.Carro.findOne({
+        where: { idUsuario },
+        order: [['idCarro', 'DESC']],
+        transaction: t,
+      });
+      if (proximo) {
+        proximo.ativo = true;
+        await proximo.save({ transaction: t });
+      }
+    }
+
+    await t.commit();
     return res.status(204).send();
   } catch (err) {
+    if (t && !t.finished) {
+      await t.rollback().catch(() => {});
+    }
     return tratarErro(res, err, '[carro_controller.excluir]');
   }
 }

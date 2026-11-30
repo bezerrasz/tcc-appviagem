@@ -1,4 +1,5 @@
 import 'package:test_tcc/data/datasources/auth_remote_datasource.dart';
+import 'package:test_tcc/domain/entities/extrato.dart';
 import 'package:test_tcc/domain/entities/resumo_financeiro.dart';
 import 'package:test_tcc/domain/entities/user.dart';
 import 'package:test_tcc/domain/repositories/auth_repository.dart';
@@ -15,6 +16,9 @@ class AuthRepositoryImpl implements AuthRepository {
   }) {
     return remote.login(identifier: identifier, password: password);
   }
+
+  @override
+  Future<User> me() => remote.me();
 
   @override
   Future<User> register({
@@ -50,6 +54,10 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<ResumoFinanceiro> financeiro() => remote.financeiro();
+
+  @override
+  Future<Extrato> extrato({required DateTime de, required DateTime ate}) =>
+      remote.extrato(de: de, ate: ate);
 
   @override
   Future<User> atualizarFoto({

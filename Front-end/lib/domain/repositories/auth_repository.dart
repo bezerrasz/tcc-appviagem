@@ -1,8 +1,12 @@
+import 'package:test_tcc/domain/entities/extrato.dart';
 import 'package:test_tcc/domain/entities/resumo_financeiro.dart';
 import 'package:test_tcc/domain/entities/user.dart';
 
 abstract class AuthRepository {
   Future<User> login({required String identifier, required String password});
+
+  /// Usuário da sessão salva (token já guardado).
+  Future<User> me();
 
   Future<User> register({
     required String name,
@@ -20,6 +24,9 @@ abstract class AuthRepository {
   });
 
   Future<ResumoFinanceiro> financeiro();
+
+  /// Quanto gastou e ganhou no período [de, ate).
+  Future<Extrato> extrato({required DateTime de, required DateTime ate});
 
   Future<User> atualizarFoto({
     required List<int> bytes,

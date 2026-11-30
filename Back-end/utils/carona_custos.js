@@ -63,8 +63,9 @@ function calcularCustos({ kmRodados, valorLitro, passageiros, consumoMedio }) {
     total,
     passageiros: qtd,
     // Sem passageiro aprovado (qtd <= 1 significa apenas o motorista) ainda nao
-    // ha divisao de cobranca.
-    valorPorPassageiro: qtd > 0 ? centavos(total / qtd) : null,
+    // ha divisao de cobranca. Antes a condicao era qtd > 0: com o motorista
+    // sozinho vinha "por pessoa = total", contrariando este comentario.
+    valorPorPassageiro: qtd > 1 ? centavos(total / qtd) : null,
   };
 }
 

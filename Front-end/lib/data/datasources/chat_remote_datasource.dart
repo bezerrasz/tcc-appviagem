@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:test_tcc/core/config/api_config.dart';
+import 'package:test_tcc/data/datasources/auth_interceptor.dart';
 import 'package:test_tcc/data/datasources/token_storage.dart';
 import 'package:test_tcc/domain/entities/carona_resumo.dart';
 import 'package:test_tcc/domain/entities/membro_grupo.dart';
@@ -25,17 +26,8 @@ class ChatRemoteDatasource {
               connectTimeout: const Duration(seconds: 8),
               receiveTimeout: const Duration(seconds: 8),
             )) {
-    _dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          final token = _tokenStorage.read();
-          if (token != null && token.isNotEmpty) {
-            options.headers['Authorization'] = 'Bearer $token';
-          }
-          handler.next(options);
-        },
-      ),
-    );
+    // Token no header + aviso de sessao expirada (401), comum a todos.
+    _dio.interceptors.add(AuthInterceptor(_tokenStorage));
   }
 
   Future<List<MembroGrupo>> listarMembros(int idGrupo) async {
@@ -163,6 +155,17 @@ class ChatRemoteDatasource {
       return GrupoOperationFailure(
         msg is String && msg.isNotEmpty ? msg : 'Operação não permitida.',
       );
+    }
+    // Sessao expirada: o AuthInterceptor ja leva de volta ao login; a
+    // mensagem explica o motivo em vez de "sem conexao".
+    if (e.response?.statusCode == 401) {
+      return const GrupoOperationFailure(mensagemSessaoExpirada);
+    }
+    // Qualquer outra resposta do servidor (ex.: 403, 409, 429) traz a
+    // mensagem pronta; "sem conexao" so quando nao houve resposta.
+    if (body is Map) {
+      final msg = body['message'];
+      if (msg is String && msg.isNotEmpty) return GrupoOperationFailure(msg);
     }
     return const GrupoOperationFailure(
         'Não foi possível conectar ao servidor. Verifique sua conexão.');

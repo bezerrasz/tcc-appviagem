@@ -5,7 +5,9 @@ const security = require('../config/security');
 
 module.exports = {
   async up(queryInterface) {
-    const email = process.env.ADMIN_EMAIL;
+    // O login normaliza o e-mail para minusculas; gravar como veio do .env
+    // (ex.: Admin@Admin.com) deixava o admin impossibilitado de entrar.
+    const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
     const senha = process.env.ADMIN_SENHA;
     const nome = process.env.ADMIN_NOME;
     const cpf = process.env.ADMIN_CPF;
@@ -44,7 +46,7 @@ module.exports = {
   },
 
   async down(queryInterface) {
-    const email = process.env.ADMIN_EMAIL;
+    const email = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
     if (!email) return;
     await queryInterface.bulkDelete('usuario', { email });
   },

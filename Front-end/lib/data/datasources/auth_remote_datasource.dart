@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:test_tcc/core/config/api_config.dart';
+import 'package:test_tcc/data/datasources/auth_interceptor.dart';
 import 'package:test_tcc/data/datasources/token_storage.dart';
+import 'package:test_tcc/domain/entities/extrato.dart';
 import 'package:test_tcc/domain/entities/resumo_financeiro.dart';
 import 'package:test_tcc/domain/entities/user.dart';
 import 'package:test_tcc/domain/failures/auth_failure.dart';
@@ -20,17 +22,8 @@ class AuthRemoteDatasource {
               connectTimeout: const Duration(seconds: 8),
               receiveTimeout: const Duration(seconds: 8),
             )) {
-    _dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          final token = _tokenStorage.read();
-          if (token != null && token.isNotEmpty) {
-            options.headers['Authorization'] = 'Bearer $token';
-          }
-          handler.next(options);
-        },
-      ),
-    );
+    // Token no header + aviso de sessao expirada (401), comum a todos.
+    _dio.interceptors.add(AuthInterceptor(_tokenStorage));
   }
 
   Future<User> login({
@@ -51,6 +44,18 @@ class AuthRemoteDatasource {
       return _userFromJson(u);
     } on DioException catch (e) {
       throw _mapLoginError(e);
+    }
+  }
+
+  /// Usuário dono do token salvo (restaurar a sessão ao reabrir o app).
+  /// Token recusado (401) já limpa a sessão pelo [AuthInterceptor].
+  Future<User> me() async {
+    try {
+      final response = await _dio.get('/auth/me');
+      final data = response.data as Map<String, dynamic>;
+      return _userFromJson(data['usuario'] as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _mapAuthRequestError(e);
     }
   }
 
@@ -175,6 +180,58 @@ class AuthRemoteDatasource {
                   valor: n(i['valor']),
                 ))
             .toList(growable: false),
+        totalAPagar: n(j['totalAPagar']),
+        aPagar: (j['aPagar'] as List<dynamic>? ?? const [])
+            .map((e) => e as Map<String, dynamic>)
+            .map((i) => ValorAPagar(
+                  idCarona: i['idCarona'] as int,
+                  data: DateTime.parse(i['data'] as String).toLocal(),
+                  destino: i['destino'] as String?,
+                  grupoNome: i['grupoNome'] as String?,
+                  motoristaNome:
+                      (i['motoristaNome'] as String?) ?? 'Motorista',
+                  valor: n(i['valor']),
+                  aguardandoConfirmacao: i['aguardandoConfirmacao'] == true,
+                ))
+            .toList(growable: false),
+      );
+    } on DioException catch (e) {
+      throw _mapAuthRequestError(e);
+    }
+  }
+
+  /// Extrato do período [de, ate): quanto gastou e ganhou e os movimentos.
+  /// Os instantes vão em UTC (ISO 8601); o período já vem no fuso do usuário.
+  Future<Extrato> extrato({required DateTime de, required DateTime ate}) async {
+    try {
+      final response = await _dio.get(
+        '/usuarios/me/extrato',
+        queryParameters: {
+          'de': de.toUtc().toIso8601String(),
+          'ate': ate.toUtc().toIso8601String(),
+        },
+      );
+      final j = response.data as Map<String, dynamic>;
+      double n(Object? v) => (v as num?)?.toDouble() ?? 0;
+      return Extrato(
+        de: DateTime.parse(j['de'] as String).toLocal(),
+        ate: DateTime.parse(j['ate'] as String).toLocal(),
+        totalGasto: n(j['totalGasto']),
+        totalGanho: n(j['totalGanho']),
+        movimentos: [
+          for (final i in (j['movimentos'] as List<dynamic>? ?? const [])
+              .cast<Map<String, dynamic>>())
+            if (tipoMovimentoFromString(i['tipo']) case final tipo?)
+              MovimentoExtrato(
+                tipo: tipo,
+                data: DateTime.parse(i['data'] as String).toLocal(),
+                valor: n(i['valor']),
+                idCarona: i['idCarona'] as int,
+                destino: i['destino'] as String?,
+                grupoNome: i['grupoNome'] as String?,
+                pessoa: i['pessoa'] as String?,
+              ),
+        ],
       );
     } on DioException catch (e) {
       throw _mapAuthRequestError(e);
@@ -182,8 +239,18 @@ class AuthRemoteDatasource {
   }
 
   AuthFailure _mapLoginError(DioException e) {
+    final body = e.response?.data;
+    final msg = body is Map ? body['message'] : null;
     if (e.response?.statusCode == 401) {
+      // Conta desativada tem mensagem própria; o resto é credencial inválida.
+      if (msg is String && msg.toLowerCase().contains('inativo')) {
+        return RegistrationFailure(msg);
+      }
       return const InvalidCredentialsFailure();
+    }
+    // Excesso de tentativas (429): sem isto aparecia "sem conexão".
+    if (msg is String && msg.isNotEmpty) {
+      return RegistrationFailure(msg);
     }
     return const RegistrationFailure(
         'Nao foi possivel conectar ao servidor. Verifique sua conexao.');
@@ -232,6 +299,12 @@ class AuthRemoteDatasource {
       final msg = body['message'];
       return RegistrationFailure(
           msg is String && msg.isNotEmpty ? msg : 'Dados invalidos.');
+    }
+    // Outras respostas do servidor (ex.: 429 por excesso de cadastros) trazem
+    // a mensagem pronta; só sem resposta é que o problema é de conexão.
+    final msg = body is Map ? body['message'] : null;
+    if (msg is String && msg.isNotEmpty) {
+      return RegistrationFailure(msg);
     }
     return const RegistrationFailure(
         'Nao foi possivel conectar ao servidor. Verifique sua conexao.');

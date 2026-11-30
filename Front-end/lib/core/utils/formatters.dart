@@ -57,6 +57,17 @@ double? parseMoeda(String raw) {
   return double.tryParse(normalizado);
 }
 
+/// Quilometragem digitada → km (null se inválida). Igual a [parseMoeda], mas
+/// um ponto seguido de exatamente 3 dígitos e sem vírgula é separador de
+/// milhar: "1.500" = 1500 km (antes virava 1,5 km). "40.5" continua 40,5.
+double? parseQuilometragem(String raw) {
+  final limpo = raw.trim().replaceAll(RegExp(r'[^0-9,.]'), '');
+  if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(limpo)) {
+    return double.tryParse(limpo.replaceAll('.', ''));
+  }
+  return parseMoeda(limpo);
+}
+
 /// DateTime → DD/MM/AAAA
 String formatData(DateTime data) {
   final dia = data.day.toString().padLeft(2, '0');

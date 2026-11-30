@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:test_tcc/domain/entities/user.dart';
-import 'package:test_tcc/presentation/controllers/auth_controller.dart';
 import 'package:test_tcc/presentation/controllers/carona_controller.dart';
 import 'package:test_tcc/presentation/controllers/carro_controller.dart';
 import 'package:test_tcc/presentation/controllers/financeiro_controller.dart';
@@ -12,7 +10,8 @@ import 'package:test_tcc/presentation/pages/home/tabs/caronas_tab.dart';
 import 'package:test_tcc/presentation/pages/home/tabs/perfil_tab.dart';
 
 /// Casca do app autenticado: barra inferior + as abas reais. A aba "Caronas"
-/// só aparece para motorista/ambos.
+/// aparece para todos: o passageiro também precisa dela para acompanhar seus
+/// pedidos e, após a conclusão, abrir a carona para enviar o comprovante Pix.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -24,12 +23,16 @@ class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   GrupoController? _grupos;
   FinanceiroController? _financeiro;
+  CaronaController? _caronas;
+  CarroController? _carros;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _grupos = context.read<GrupoController>();
     _financeiro = context.read<FinanceiroController>();
+    _caronas = context.read<CaronaController>();
+    _carros = context.read<CarroController>();
   }
 
   @override
@@ -48,9 +51,13 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     _grupos?.encerrarSessaoRealtime();
-    // Logout: não mostrar os saldos deste usuário para o próximo (sem
-    // notifyListeners nem context.read durante o desmonte da árvore).
+    // Logout: não mostrar os dados deste usuário (saldos, grupos, caronas e
+    // carros) para o próximo (sem notifyListeners nem context.read durante o
+    // desmonte da árvore).
     _financeiro?.limpar();
+    _grupos?.limpar();
+    _caronas?.limpar();
+    _carros?.limpar();
     super.dispose();
   }
 
@@ -58,10 +65,6 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final user = context.read<AuthController>().currentUser;
-    final podeSerMotorista = user != null &&
-        (user.tipo == TipoUsuario.motorista || user.tipo == TipoUsuario.ambos);
-
     // Controllers globais: cada aba dispara um GET das suas informações ao ser
     // exibida (onShow), então o conteúdo é sempre buscado fresco do servidor.
     final grupos = context.read<GrupoController>();
@@ -94,16 +97,15 @@ class _HomeShellState extends State<HomeShell> {
         ),
         onShow: grupos.carregar,
       ),
-      if (podeSerMotorista)
-        _TabItem(
-          page: const CaronasTab(),
-          destino: const NavigationDestination(
-            icon: Icon(Icons.directions_car_outlined),
-            selectedIcon: Icon(Icons.directions_car),
-            label: 'Caronas',
-          ),
-          onShow: caronas.carregar,
+      _TabItem(
+        page: const CaronasTab(),
+        destino: const NavigationDestination(
+          icon: Icon(Icons.directions_car_outlined),
+          selectedIcon: Icon(Icons.directions_car),
+          label: 'Caronas',
         ),
+        onShow: caronas.carregar,
+      ),
       _TabItem(
         page: const PerfilTab(),
         destino: const NavigationDestination(

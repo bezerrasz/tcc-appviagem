@@ -15,7 +15,11 @@ const ASSINATURAS = {
   'application/pdf': (b) => b.toString('ascii', 0, 5) === '%PDF-',
 };
 
-const UPLOADS = path.resolve(__dirname, '..', 'uploads');
+// UPLOADS_DIR permite apontar para outra pasta (os testes usam uma temporaria
+// para nao misturar arquivos de teste com os enviados pelos usuarios).
+const UPLOADS = process.env.UPLOADS_DIR
+  ? path.resolve(process.env.UPLOADS_DIR)
+  : path.resolve(__dirname, '..', 'uploads');
 
 // Pasta dentro de uploads/, criada se nao existir. Caminho absoluto, para nao
 // depender do diretorio de onde o node foi iniciado.

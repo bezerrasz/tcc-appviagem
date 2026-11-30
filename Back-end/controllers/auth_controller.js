@@ -32,7 +32,9 @@ async function login(req, res) {
     // Aceita `identificador` (email ou nome); mantem `email` por compat.
     const identificador = req.body.identificador || req.body.email;
     const { senha } = req.body;
-    if (!identificador || !senha) {
+    // So strings: um numero/objeto quebrava o .trim() e virava erro 500.
+    if (typeof identificador !== 'string' || typeof senha !== 'string'
+      || !identificador.trim() || !senha) {
       throw AppError.validation(CREDENCIAIS_INVALIDAS);
     }
 
@@ -81,8 +83,26 @@ async function login(req, res) {
   }
 }
 
-function me(req, res) {
-  return res.status(200).json({ user: req.user });
+// Dados do usuario do token. Alem do formato antigo ({ user }), devolve o
+// usuario completo em `usuario` (mesmo JSON do login): o app usa isso para
+// restaurar a sessao salva sem pedir a senha de novo.
+async function me(req, res) {
+  try {
+    const usuario = await db.Usuario.findByPk(req.user.idUsuario);
+    if (!usuario) {
+      return res.status(401).json({
+        error: 'UNAUTHENTICATED',
+        message: 'Usuário desativado ou conta inexistente.',
+      });
+    }
+    return res.status(200).json({ user: req.user, usuario: usuarioPayload(usuario) });
+  } catch (err) {
+    console.error('[auth_controller.me]', err);
+    return res.status(500).json({
+      error: 'INTERNAL',
+      message: 'Erro interno ao carregar o usuario.',
+    });
+  }
 }
 
 module.exports = { login, me };

@@ -20,6 +20,29 @@ class ValorAReceber {
   });
 }
 
+/// Um valor que o usuário ainda deve, como passageiro, numa carona concluída.
+class ValorAPagar {
+  final int idCarona;
+  final DateTime data;
+  final String? destino;
+  final String? grupoNome;
+  final String motoristaNome;
+  final double valor;
+
+  /// Comprovante já enviado; falta o motorista confirmar.
+  final bool aguardandoConfirmacao;
+
+  const ValorAPagar({
+    required this.idCarona,
+    required this.data,
+    required this.destino,
+    required this.grupoNome,
+    required this.motoristaNome,
+    required this.valor,
+    required this.aguardandoConfirmacao,
+  });
+}
+
 /// Situação financeira do usuário (tela Início).
 class ResumoFinanceiro {
   /// Total já pago como passageiro.
@@ -37,11 +60,19 @@ class ResumoFinanceiro {
   /// saldoRecebido + totalAReceber.
   final double totalGeral;
 
+  /// O que o usuário ainda deve como passageiro, por carona.
+  final List<ValorAPagar> aPagar;
+
+  /// Soma de [aPagar].
+  final double totalAPagar;
+
   const ResumoFinanceiro({
     required this.saldoPago,
     required this.saldoRecebido,
     required this.aReceber,
     required this.totalAReceber,
     required this.totalGeral,
+    this.aPagar = const [],
+    this.totalAPagar = 0,
   });
 }

@@ -58,7 +58,7 @@ async function enviar(req, res) {
     const idGrupo = parseIdGrupo(req);
     await ensureMembro(req.user.idUsuario, idGrupo);
 
-    const conteudo = (req.body.conteudo || '').trim();
+    const conteudo = (typeof req.body.conteudo === 'string' ? req.body.conteudo : '').trim();
     if (conteudo.length < security.MENSAGEM_TAMANHO_MIN) {
       throw AppError.validation('Mensagem vazia.', { conteudo: 'Mensagem nao pode ser vazia.' });
     }

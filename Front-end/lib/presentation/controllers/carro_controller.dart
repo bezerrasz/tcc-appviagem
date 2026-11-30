@@ -31,6 +31,18 @@ class CarroController extends ChangeNotifier {
     return null;
   }
 
+  /// Esquece os carros do usuário anterior (logout). Sem isto, o perfil da
+  /// próxima conta exibia o carro ativo da anterior até o novo GET terminar.
+  /// Não notifica por padrão para poder ser chamado no `dispose()` do
+  /// `HomeShell`.
+  void limpar({bool notificar = false}) {
+    _carros = const [];
+    _error = null;
+    _loading = false;
+    _carregouUmaVez = false;
+    if (notificar) notifyListeners();
+  }
+
   Future<void> carregar() async {
     _loading = true;
     _error = null;

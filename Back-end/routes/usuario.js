@@ -14,5 +14,7 @@ router.patch('/usuarios/me', authenticate, usuarioController.atualizarMe);
 router.put('/usuarios/me/foto', authenticate, receberFoto, usuarioController.atualizarFoto);
 // Saldos pago/recebido e pagamentos pendentes das caronas que conduziu.
 router.get('/usuarios/me/financeiro', authenticate, usuarioController.financeiro);
+// Extrato por periodo: ?de=<ISO>&ate=<ISO> (ate exclusivo). Gastos e ganhos.
+router.get('/usuarios/me/extrato', authenticate, usuarioController.extrato);
 
 module.exports = router;

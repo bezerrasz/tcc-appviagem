@@ -16,12 +16,17 @@ class CaronaDetalheController extends ChangeNotifier {
   final CaronaRepository _repo;
   final int idCarona;
   final int currentUserId;
+
+  /// Conta de passageiro ou "ambos". Conta só de motorista não pede vaga (o
+  /// backend recusa); sem isto o botão aparecia e o pedido falhava.
+  final bool podeSerPassageiro;
   StreamSubscription<int>? _avisos;
 
   CaronaDetalheController({
     required CaronaRepository repo,
     required this.idCarona,
     required this.currentUserId,
+    this.podeSerPassageiro = true,
     SessionSocketService? sessionSocket,
   }) : _repo = repo {
     _avisos = sessionSocket?.caronaAtualizada
@@ -71,7 +76,7 @@ class CaronaDetalheController extends ChangeNotifier {
   /// ativo (sem pedido, ou um anterior recusado que posso reenviar).
   bool get podePedir {
     final d = _detalhe;
-    if (d == null || souMotorista) return false;
+    if (d == null || souMotorista || !podeSerPassageiro) return false;
     if (d.status != StatusCarona.aberta) return false;
     final s = meuStatus;
     return s == null || s == StatusPassageiro.recusado;
@@ -93,6 +98,11 @@ class CaronaDetalheController extends ChangeNotifier {
 
   /// Só o motorista conclui, e só enquanto a carona está aberta.
   bool get podeConcluir => _aberta && souMotorista;
+
+  /// Há ao menos um passageiro aprovado. Sem isso o backend não deixa
+  /// concluir (não há o que ratear): a carona deve ser cancelada.
+  bool get temPassageiroAprovado => (_detalhe?.passageiros ?? const [])
+      .any((p) => p.status == StatusPassageiro.aprovado);
 
   /// Só o motorista cancela a carona, enquanto aberta.
   bool get podeCancelar => _aberta && souMotorista;

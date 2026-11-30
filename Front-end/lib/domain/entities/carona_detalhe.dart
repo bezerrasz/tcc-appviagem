@@ -96,6 +96,11 @@ class CustosCarona {
   /// Total ÷ passageiros. Null enquanto não há passageiro aprovado.
   final double? valorPorPassageiro;
 
+  /// Parte do motorista no rateio (igual à de cada passageiro). Ele não faz
+  /// Pix, já pagou abastecendo; o valor entra no "total pago" dele. Fixada na
+  /// conclusão; antes disso é a previsão. Null sem passageiro aprovado.
+  final double? valorMotorista;
+
   const CustosCarona({
     required this.kmRodados,
     required this.valorLitro,
@@ -110,6 +115,7 @@ class CustosCarona {
     required this.total,
     required this.passageiros,
     required this.valorPorPassageiro,
+    this.valorMotorista,
   });
 }
 

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:test_tcc/core/config/api_config.dart';
+import 'package:test_tcc/data/datasources/auth_interceptor.dart';
 import 'package:test_tcc/data/datasources/token_storage.dart';
 import 'package:test_tcc/domain/entities/carona_detalhe.dart';
 import 'package:test_tcc/domain/entities/carona_item.dart';
@@ -25,17 +26,8 @@ class CaronaRemoteDatasource {
               connectTimeout: const Duration(seconds: 8),
               receiveTimeout: const Duration(seconds: 8),
             )) {
-    _dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          final token = _tokenStorage.read();
-          if (token != null && token.isNotEmpty) {
-            options.headers['Authorization'] = 'Bearer $token';
-          }
-          handler.next(options);
-        },
-      ),
-    );
+    // Token no header + aviso de sessao expirada (401), comum a todos.
+    _dio.interceptors.add(AuthInterceptor(_tokenStorage));
   }
 
   Future<List<CaronaItem>> listarMinhas() async {
@@ -312,6 +304,7 @@ class CaronaRemoteDatasource {
       total: num0('total'),
       passageiros: (raw['passageiros'] as num?)?.toInt() ?? 0,
       valorPorPassageiro: (raw['valorPorPassageiro'] as num?)?.toDouble(),
+      valorMotorista: (raw['valorMotorista'] as num?)?.toDouble(),
     );
   }
 

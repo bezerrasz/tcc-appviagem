@@ -77,6 +77,17 @@ class GrupoController extends ChangeNotifier {
     _sessionSocket.desconectar();
   }
 
+  /// Esquece os grupos do usuário anterior (logout). Sem isto, ao entrar com
+  /// outra conta os grupos antigos apareciam até o novo GET terminar. Não
+  /// notifica por padrão para poder ser chamado no `dispose()` do `HomeShell`.
+  void limpar({bool notificar = false}) {
+    _grupos = const [];
+    _error = null;
+    _loading = false;
+    _carregouUmaVez = false;
+    if (notificar) notifyListeners();
+  }
+
   void _aoSerAdicionado(Grupo grupo) {
     if (_grupos.any((g) => g.idGrupo == grupo.idGrupo)) return; // dedupe
     _grupos = [grupo, ..._grupos];

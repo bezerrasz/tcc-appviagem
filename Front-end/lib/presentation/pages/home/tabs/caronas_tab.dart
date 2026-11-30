@@ -15,8 +15,8 @@ import 'package:test_tcc/presentation/widgets/app_card.dart';
 import 'package:test_tcc/presentation/widgets/carona_status_badge.dart';
 import 'package:test_tcc/presentation/widgets/state_views.dart';
 
-/// Aba "Caronas" (só para motorista/ambos): relação das viagens do usuário
-/// com seus status. O GET é disparado pelo HomeShell sempre que a aba é aberta.
+/// Aba "Caronas": relação das viagens do usuário (como motorista ou
+/// passageiro) com seus status. O GET é disparado pelo HomeShell sempre que a aba é aberta.
 class CaronasTab extends StatelessWidget {
   const CaronasTab({super.key});
 
@@ -116,7 +116,8 @@ class _CaronaItemCard extends StatelessWidget {
   Future<void> _abrir(BuildContext context) async {
     final repo = context.read<CaronaRepository>();
     final sessionSocket = context.read<SessionSocketService>();
-    final userId = context.read<AuthController>().currentUser?.idUsuario;
+    final user = context.read<AuthController>().currentUser;
+    final userId = user?.idUsuario;
     final lista = context.read<CaronaController>();
     if (userId == null) return;
 
@@ -128,6 +129,7 @@ class _CaronaItemCard extends StatelessWidget {
             repo: repo,
             idCarona: item.idCarona,
             currentUserId: userId,
+            podeSerPassageiro: user?.pagaCaronas ?? true,
             sessionSocket: sessionSocket,
           )..iniciar(),
           child: const CaronaDetalhePage(),

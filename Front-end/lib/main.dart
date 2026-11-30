@@ -26,18 +26,24 @@ import 'package:test_tcc/domain/usecases/listar_grupos_usecase.dart';
 import 'package:test_tcc/domain/usecases/login_usecase.dart';
 import 'package:test_tcc/domain/usecases/logout_usecase.dart';
 import 'package:test_tcc/domain/usecases/register_usecase.dart';
+import 'package:test_tcc/domain/usecases/restaurar_sessao_usecase.dart';
 import 'package:test_tcc/presentation/controllers/auth_controller.dart';
 import 'package:test_tcc/presentation/controllers/carona_controller.dart';
 import 'package:test_tcc/presentation/controllers/carro_controller.dart';
 import 'package:test_tcc/presentation/controllers/financeiro_controller.dart';
 import 'package:test_tcc/presentation/controllers/grupo_controller.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Lê o token da sessão anterior antes de montar o app (login persistente).
+  final tokenStorage = TokenStorage();
+  await tokenStorage.carregar();
+
   runApp(
     MultiProvider(
       providers: [
         // Infra
-        Provider<TokenStorage>(create: (_) => TokenStorage()),
+        Provider<TokenStorage>.value(value: tokenStorage),
         ProxyProvider<TokenStorage, AuthRemoteDatasource>(
           update: (_, storage, _) => AuthRemoteDatasource(tokenStorage: storage),
         ),
@@ -95,6 +101,9 @@ void main() {
         ProxyProvider<TokenStorage, LogoutUseCase>(
           update: (_, storage, _) => LogoutUseCase(storage),
         ),
+        ProxyProvider2<AuthRepository, TokenStorage, RestaurarSessaoUseCase>(
+          update: (_, repo, storage, _) => RestaurarSessaoUseCase(repo, storage),
+        ),
         ProxyProvider<GrupoRepository, CriarGrupoUseCase>(
           update: (_, repo, _) => CriarGrupoUseCase(repo),
         ),
@@ -111,6 +120,8 @@ void main() {
             logoutUseCase: ctx.read<LogoutUseCase>(),
             atualizarPerfilUseCase: ctx.read<AtualizarPerfilUseCase>(),
             atualizarFotoPerfilUseCase: ctx.read<AtualizarFotoPerfilUseCase>(),
+            restaurarSessaoUseCase: ctx.read<RestaurarSessaoUseCase>(),
+            sessaoExpirada: ctx.read<TokenStorage>().sessaoExpirada,
           ),
           update: (_, login, register, logout, atualizarPerfil, atualizarFoto,
                   previous) =>

@@ -26,6 +26,7 @@ import 'package:test_tcc/domain/usecases/listar_grupos_usecase.dart';
 import 'package:test_tcc/domain/usecases/login_usecase.dart';
 import 'package:test_tcc/domain/usecases/logout_usecase.dart';
 import 'package:test_tcc/domain/usecases/register_usecase.dart';
+import 'package:test_tcc/domain/usecases/restaurar_sessao_usecase.dart';
 import 'package:test_tcc/presentation/controllers/auth_controller.dart';
 import 'package:test_tcc/presentation/controllers/carona_controller.dart';
 import 'package:test_tcc/presentation/controllers/carro_controller.dart';
@@ -91,6 +92,10 @@ void main() {
           ProxyProvider<TokenStorage, LogoutUseCase>(
             update: (_, storage, _) => LogoutUseCase(storage),
           ),
+          ProxyProvider2<AuthRepository, TokenStorage, RestaurarSessaoUseCase>(
+            update: (_, repo, storage, _) =>
+                RestaurarSessaoUseCase(repo, storage),
+          ),
           ProxyProvider<AuthRepository, AtualizarPerfilUseCase>(
             update: (_, repo, _) => AtualizarPerfilUseCase(repo),
           ),
@@ -113,6 +118,8 @@ void main() {
               atualizarPerfilUseCase: ctx.read<AtualizarPerfilUseCase>(),
               atualizarFotoPerfilUseCase:
                   ctx.read<AtualizarFotoPerfilUseCase>(),
+              restaurarSessaoUseCase: ctx.read<RestaurarSessaoUseCase>(),
+              sessaoExpirada: ctx.read<TokenStorage>().sessaoExpirada,
             ),
             update: (_, login, register, logout, atualizarPerfil,
                     atualizarFoto, previous) =>
