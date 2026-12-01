@@ -7,6 +7,7 @@ import 'package:test_tcc/domain/entities/carro.dart';
 import 'package:test_tcc/presentation/controllers/carro_controller.dart';
 import 'package:test_tcc/presentation/pages/perfil/carro_form_page.dart';
 import 'package:test_tcc/presentation/widgets/app_card.dart';
+import 'package:test_tcc/presentation/widgets/app_toast.dart';
 import 'package:test_tcc/presentation/widgets/state_views.dart';
 import 'package:test_tcc/presentation/widgets/status_badge.dart';
 
@@ -42,14 +43,12 @@ class _CarrosPageState extends State<CarrosPage> {
     final c = context.read<CarroController>();
     final ok = await c.ativar(carro.idCarro);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok
-              ? '${carro.descricao} agora é o carro ativo.'
-              : (c.error ?? 'Não foi possível ativar o carro.'),
-        ),
-      ),
+    AppToast.mostrar(
+      context,
+      ok
+          ? '${carro.descricao} agora é o carro ativo.'
+          : (c.error ?? 'Não foi possível ativar o carro.'),
+      erro: !ok,
     );
   }
 
@@ -80,12 +79,10 @@ class _CarrosPageState extends State<CarrosPage> {
     final c = context.read<CarroController>();
     final ok = await c.excluir(carro.idCarro);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok ? 'Carro excluído.' : (c.error ?? 'Não foi possível excluir.'),
-        ),
-      ),
+    AppToast.mostrar(
+      context,
+      ok ? 'Carro excluído.' : (c.error ?? 'Não foi possível excluir.'),
+      erro: !ok,
     );
   }
 

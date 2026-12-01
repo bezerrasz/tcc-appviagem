@@ -29,12 +29,16 @@ class SessionSocketService {
   // a listagem "Minhas caronas" sincronizadas sem recarga manual.
   final StreamController<int> _caronaAtualizada =
       StreamController<int>.broadcast();
+  // IDs de grupos removidos (quando o usuario e removido ou o grupo e excluido).
+  final StreamController<int> _grupoRemovido =
+      StreamController<int>.broadcast();
 
   SessionSocketService({required TokenStorage tokenStorage})
     : _tokenStorage = tokenStorage;
 
   Stream<void> get financeiroAtualizado => _financeiro.stream;
   Stream<int> get caronaAtualizada => _caronaAtualizada.stream;
+  Stream<int> get grupoRemovido => _grupoRemovido.stream;
 
   /// Conecta e devolve o stream de grupos em que o usuário foi adicionado.
   Stream<Grupo> conectar() {
@@ -83,6 +87,19 @@ class SessionSocketService {
         }
       }
     });
+
+    void aoPerderGrupo(dynamic data) {
+      if (data is Map) {
+        final rawId = data['idGrupo'];
+        final id = rawId is num ? rawId.toInt() : int.tryParse('$rawId');
+        if (id != null && !_grupoRemovido.isClosed) {
+          _grupoRemovido.add(id);
+        }
+      }
+    }
+
+    socket.on('grupo:removido', aoPerderGrupo);
+    socket.on('grupo:excluido', aoPerderGrupo);
 
     socket.connect();
     return controller.stream;

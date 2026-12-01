@@ -7,6 +7,7 @@ import 'package:test_tcc/core/theme/app_spacing.dart';
 import 'package:test_tcc/core/theme/app_typography.dart';
 import 'package:test_tcc/domain/entities/carro.dart';
 import 'package:test_tcc/presentation/controllers/carro_controller.dart';
+import 'package:test_tcc/presentation/widgets/app_toast.dart';
 
 /// Formulário de cadastro/edição de um carro. Recebe [carro] não-nulo para
 /// editar; nulo para criar. Usa o [CarroController] global (provido na raiz).
@@ -85,17 +86,16 @@ class _CarroFormPageState extends State<CarroFormPage> {
 
     if (!mounted) return;
     if (ok) {
-      Navigator.pop(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(widget.ehEdicao ? 'Carro atualizado.' : 'Carro cadastrado.'),
-        ),
+      AppToast.mostrar(
+        context,
+        widget.ehEdicao ? 'Carro atualizado.' : 'Carro cadastrado.',
       );
+      Navigator.pop(context);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(controller.error ?? 'Não foi possível salvar o carro.'),
-        ),
+      AppToast.mostrar(
+        context,
+        controller.error ?? 'Não foi possível salvar o carro.',
+        erro: true,
       );
     }
   }

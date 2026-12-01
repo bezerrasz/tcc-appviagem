@@ -5,6 +5,7 @@ import 'package:test_tcc/core/theme/app_spacing.dart';
 import 'package:test_tcc/presentation/controllers/auth_controller.dart';
 import 'package:test_tcc/presentation/pages/auth/register_page.dart';
 import 'package:test_tcc/presentation/widgets/app_text_field.dart';
+import 'package:test_tcc/presentation/widgets/app_toast.dart';
 import 'package:test_tcc/presentation/widgets/auth_hero.dart';
 import 'package:test_tcc/presentation/widgets/error_banner.dart';
 import 'package:test_tcc/presentation/widgets/primary_button.dart';
@@ -66,9 +67,7 @@ class _LoginPageState extends State<LoginPage> {
       MaterialPageRoute(builder: (_) => const RegisterPage()),
     );
     if (!mounted || criado != true) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Conta criada com sucesso! Faça login.')),
-    );
+    AppToast.mostrar(context, 'Conta criada com sucesso! Faça login.');
   }
 
   @override

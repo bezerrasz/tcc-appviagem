@@ -8,6 +8,7 @@ import 'package:test_tcc/core/theme/app_typography.dart';
 import 'package:test_tcc/data/datasources/session_socket_service.dart';
 import 'package:test_tcc/domain/entities/carona_resumo.dart';
 import 'package:test_tcc/domain/entities/grupo.dart';
+import 'package:test_tcc/domain/entities/membro_grupo.dart';
 import 'package:test_tcc/domain/entities/mensagem.dart';
 import 'package:test_tcc/domain/entities/user.dart';
 import 'package:test_tcc/domain/entities/usuario_resumo.dart';
@@ -15,9 +16,11 @@ import 'package:test_tcc/domain/failures/grupo_failure.dart';
 import 'package:test_tcc/domain/repositories/carona_repository.dart';
 import 'package:test_tcc/presentation/controllers/auth_controller.dart';
 import 'package:test_tcc/presentation/controllers/carona_detalhe_controller.dart';
+import 'package:test_tcc/presentation/controllers/grupo_controller.dart';
 import 'package:test_tcc/presentation/controllers/grupo_detalhe_controller.dart';
 import 'package:test_tcc/presentation/pages/caronas/carona_detalhe_page.dart';
 import 'package:test_tcc/presentation/widgets/app_card.dart';
+import 'package:test_tcc/presentation/widgets/app_toast.dart';
 import 'package:test_tcc/presentation/widgets/carona_status_badge.dart';
 import 'package:test_tcc/presentation/widgets/state_views.dart';
 import 'package:test_tcc/presentation/widgets/status_badge.dart';
@@ -37,6 +40,7 @@ class _GrupoDetalhePageState extends State<GrupoDetalhePage> {
   final _msgController = TextEditingController();
   final _scrollController = ScrollController();
   int _shownCount = 0;
+  bool _saindoDoGrupo = false;
 
   @override
   void dispose() {
@@ -60,9 +64,7 @@ class _GrupoDetalhePageState extends State<GrupoDetalhePage> {
     if (ok) {
       _msgController.clear();
     } else if (c.error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(c.error!)),
-      );
+      AppToast.mostrar(context, c.error!, erro: true);
     }
   }
 
@@ -78,14 +80,88 @@ class _GrupoDetalhePageState extends State<GrupoDetalhePage> {
     if (destino == null || !mounted) return; // cancelou
     final ok = await c.anunciarCarona(destino: destino.isEmpty ? null : destino);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
+    AppToast.mostrar(
+      context,
+      ok
+          ? 'Carona anunciada ao grupo.'
+          : (c.error ?? 'Não foi possível anunciar a carona.'),
+      erro: !ok,
+    );
+  }
+
+  Future<void> _excluirGrupo() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir grupo?'),
         content: Text(
-          ok
-              ? 'Carona anunciada ao grupo.'
-              : (c.error ?? 'Não foi possível anunciar a carona.'),
+          'Deseja excluir o grupo "${widget.grupo.nome}"? '
+          'Ele deixará de aparecer para todos os membros. '
+          'O histórico financeiro de caronas concluídas será preservado.',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Voltar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: const Text('Excluir grupo'),
+          ),
+        ],
       ),
+    );
+    if (confirmar != true || !mounted) return;
+
+    final grupoCtrl = context.read<GrupoController>();
+    final ok = await grupoCtrl.excluir(widget.grupo.idGrupo);
+    if (!mounted) return;
+    if (ok) {
+      _saindoDoGrupo = true;
+      AppToast.mostrar(context, 'Grupo "${widget.grupo.nome}" excluído.');
+      Navigator.pop(context);
+    } else {
+      AppToast.mostrar(
+        context,
+        grupoCtrl.error ?? 'Não foi possível excluir o grupo.',
+        erro: true,
+      );
+    }
+  }
+
+  Future<void> _removerMembro(
+    GrupoDetalheController c,
+    MembroGrupo membro,
+  ) async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remover membro?'),
+        content: Text('Remover ${membro.nome} do grupo "${widget.grupo.nome}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Voltar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            child: const Text('Remover'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+
+    final ok = await c.removerMembro(membro.idUsuario);
+    if (!mounted) return;
+    AppToast.mostrar(
+      context,
+      ok
+          ? '${membro.nome} removido(a) do grupo.'
+          : (c.error ?? 'Não foi possível remover o membro.'),
+      erro: !ok,
     );
   }
 
@@ -117,6 +193,19 @@ class _GrupoDetalhePageState extends State<GrupoDetalhePage> {
   Widget build(BuildContext context) {
     final c = context.watch<GrupoDetalheController>();
 
+    if (c.grupoEncerrado && !_saindoDoGrupo) {
+      _saindoDoGrupo = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        AppToast.mostrar(
+          context,
+          'Você não faz mais parte deste grupo ou ele foi excluído.',
+          erro: true,
+        );
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      });
+    }
+
     // Só motorista/ambos podem anunciar caronas (o gate definitivo é no backend).
     final user = context.read<AuthController>().currentUser;
     final podeAnunciar = user != null &&
@@ -136,6 +225,28 @@ class _GrupoDetalhePageState extends State<GrupoDetalhePage> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.grupo.nome),
+          actions: [
+            if (widget.grupo.isAdm)
+              PopupMenuButton<String>(
+                tooltip: 'Opções do grupo',
+                onSelected: (v) {
+                  if (v == 'excluir') _excluirGrupo();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'excluir',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.delete_outline, color: AppColors.error),
+                      title: Text(
+                        'Excluir grupo',
+                        style: TextStyle(color: AppColors.error),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+          ],
           bottom: const TabBar(
             tabs: [
               Tab(text: 'Chat', icon: Icon(Icons.chat_bubble_outline)),
@@ -160,7 +271,8 @@ class _GrupoDetalhePageState extends State<GrupoDetalhePage> {
                       ),
                       _MembrosTab(
                         controller: c,
-                        podeAdicionar: widget.grupo.isAdm,
+                        podeGerenciar: widget.grupo.isAdm,
+                        onRemoverMembro: (m) => _removerMembro(c, m),
                       ),
                     ],
                   ),
@@ -551,9 +663,14 @@ class _SendButton extends StatelessWidget {
 
 class _MembrosTab extends StatelessWidget {
   final GrupoDetalheController controller;
-  final bool podeAdicionar;
+  final bool podeGerenciar;
+  final void Function(MembroGrupo membro) onRemoverMembro;
 
-  const _MembrosTab({required this.controller, required this.podeAdicionar});
+  const _MembrosTab({
+    required this.controller,
+    required this.podeGerenciar,
+    required this.onRemoverMembro,
+  });
 
   void _abrirBusca(BuildContext context) {
     showModalBottomSheet(
@@ -572,7 +689,7 @@ class _MembrosTab extends StatelessWidget {
     final membros = controller.membros;
     return Column(
       children: [
-        if (podeAdicionar)
+        if (podeGerenciar)
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.lg,
@@ -603,6 +720,11 @@ class _MembrosTab extends StatelessWidget {
               final inicial = m.nome.trim().isEmpty
                   ? '?'
                   : m.nome.trim().characters.first.toUpperCase();
+              final podeRemoverEste = podeGerenciar &&
+                  !m.isAdm &&
+                  m.idUsuario != controller.currentUserId;
+              final removendo = controller.estaRemovendo(m.idUsuario);
+
               return AppCard(
                 child: Row(
                   children: [
@@ -637,6 +759,21 @@ class _MembrosTab extends StatelessWidget {
                         label: 'Admin',
                         icon: Icons.shield_outlined,
                       ),
+                    if (podeRemoverEste)
+                      removendo
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : IconButton(
+                              tooltip: 'Remover membro',
+                              onPressed: () => onRemoverMembro(m),
+                              icon: const Icon(
+                                Icons.person_remove_outlined,
+                                color: AppColors.error,
+                              ),
+                            ),
                   ],
                 ),
               );
@@ -720,14 +857,12 @@ class _AdicionarMembroSheetState extends State<_AdicionarMembroSheet> {
             _resultados.where((r) => r.idUsuario != u.idUsuario).toList();
       }
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok
-              ? '${u.nome} adicionado ao grupo.'
-              : (widget.controller.error ?? 'Não foi possível adicionar.'),
-        ),
-      ),
+    AppToast.mostrar(
+      context,
+      ok
+          ? '${u.nome} adicionado ao grupo.'
+          : (widget.controller.error ?? 'Não foi possível adicionar.'),
+      erro: !ok,
     );
   }
 

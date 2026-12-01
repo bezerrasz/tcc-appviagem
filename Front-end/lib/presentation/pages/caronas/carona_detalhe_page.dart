@@ -13,6 +13,7 @@ import 'package:test_tcc/domain/entities/carona_resumo.dart';
 import 'package:test_tcc/presentation/controllers/auth_controller.dart';
 import 'package:test_tcc/presentation/controllers/carona_detalhe_controller.dart';
 import 'package:test_tcc/presentation/widgets/app_card.dart';
+import 'package:test_tcc/presentation/widgets/app_toast.dart';
 import 'package:test_tcc/presentation/widgets/carona_status_badge.dart';
 import 'package:test_tcc/presentation/widgets/state_views.dart';
 import 'package:test_tcc/presentation/widgets/status_badge.dart';
@@ -56,8 +57,10 @@ class _CaronaDetalhePageState extends State<CaronaDetalhePage> {
   ) async {
     final ok = await c.decidir(idPassageiro: p.idUsuario, aprovar: aprovar);
     if (!mounted || ok) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(c.error ?? 'Não foi possível decidir o pedido.')),
+    AppToast.mostrar(
+      context,
+      c.error ?? 'Não foi possível decidir o pedido.',
+      erro: true,
     );
   }
 
@@ -125,11 +128,9 @@ class _CaronaDetalhePageState extends State<CaronaDetalhePage> {
   String _decimal(double? valor) =>
       valor == null ? '' : valor.toStringAsFixed(2).replaceAll('.', ',');
 
-  void _aviso(String mensagem) {
+  void _aviso(String mensagem, {bool erro = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(mensagem)));
+    AppToast.mostrar(context, mensagem, erro: erro);
   }
 
   Future<void> _concluir(CaronaDetalheController c) async {
@@ -209,12 +210,10 @@ class _CaronaDetalhePageState extends State<CaronaDetalhePage> {
 
   void _feedback(CaronaDetalheController c, bool ok, String sucesso) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok ? sucesso : (c.error ?? 'Não foi possível concluir a ação.'),
-        ),
-      ),
+    AppToast.mostrar(
+      context,
+      ok ? sucesso : (c.error ?? 'Não foi possível concluir a ação.'),
+      erro: !ok,
     );
   }
 

@@ -20,6 +20,7 @@ class ChatSocketService {
   io.Socket? _socket;
   StreamController<Mensagem>? _controller;
   StreamController<CaronaResumo>? _caronaController;
+  StreamController<int>? _membroRemovidoController;
 
   ChatSocketService({required TokenStorage tokenStorage})
     : _tokenStorage = tokenStorage;
@@ -28,6 +29,12 @@ class ChatSocketService {
   /// [conectar]; o controller da tela escuta para atualizar os cards.
   Stream<CaronaResumo> get caronaUpdates {
     final c = _caronaController ??= StreamController<CaronaResumo>.broadcast();
+    return c.stream;
+  }
+
+  /// IDs de usuários removidos do grupo em tempo real.
+  Stream<int> get membroRemovidoUpdates {
+    final c = _membroRemovidoController ??= StreamController<int>.broadcast();
     return c.stream;
   }
 
@@ -40,6 +47,8 @@ class ChatSocketService {
     _controller = controller;
     final caronaController = StreamController<CaronaResumo>.broadcast();
     _caronaController = caronaController;
+    final membroRemovidoController = StreamController<int>.broadcast();
+    _membroRemovidoController = membroRemovidoController;
 
     final token = _tokenStorage.read() ?? '';
     final socket = io.io(
@@ -85,6 +94,16 @@ class ChatSocketService {
       }
     });
 
+    socket.on('grupo:membro_removido', (data) {
+      if (data is Map && !membroRemovidoController.isClosed) {
+        final rawId = data['idUsuario'];
+        final id = rawId is num ? rawId.toInt() : int.tryParse('$rawId');
+        if (id != null) {
+          membroRemovidoController.add(id);
+        }
+      }
+    });
+
     socket.connect();
     return controller.stream;
   }
@@ -100,6 +119,8 @@ class ChatSocketService {
     _controller = null;
     _caronaController?.close();
     _caronaController = null;
+    _membroRemovidoController?.close();
+    _membroRemovidoController = null;
   }
 
   void _log(String msg) {

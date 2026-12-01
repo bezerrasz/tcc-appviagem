@@ -14,4 +14,7 @@ class GrupoRepositoryImpl implements GrupoRepository {
 
   @override
   Future<List<Grupo>> listarMeus() => remote.listarMeus();
+
+  @override
+  Future<void> excluir(int idGrupo) => remote.excluir(idGrupo);
 }

@@ -48,6 +48,14 @@ class GrupoRemoteDatasource {
     }
   }
 
+  Future<void> excluir(int idGrupo) async {
+    try {
+      await _dio.delete('/grupos/$idGrupo');
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   GrupoFailure _mapError(DioException e) {
     final body = e.response?.data;
     if (body is Map && body['error'] == 'VALIDATION') {

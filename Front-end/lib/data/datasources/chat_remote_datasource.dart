@@ -107,6 +107,14 @@ class ChatRemoteDatasource {
     }
   }
 
+  Future<void> removerMembro(int idGrupo, int idUsuario) async {
+    try {
+      await _dio.delete('/grupos/$idGrupo/membros/$idUsuario');
+    } on DioException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   UsuarioResumo _usuarioFromJson(Map<String, dynamic> j) {
     return UsuarioResumo(
       idUsuario: j['idUsuario'] as int,

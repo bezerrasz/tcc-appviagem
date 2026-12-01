@@ -24,6 +24,10 @@ class ChatRepositoryImpl implements ChatRepository {
       remote.adicionarMembro(idGrupo, idUsuario);
 
   @override
+  Future<void> removerMembro(int idGrupo, int idUsuario) =>
+      remote.removerMembro(idGrupo, idUsuario);
+
+  @override
   Future<List<Mensagem>> historico(int idGrupo) => remote.listarMensagens(idGrupo);
 
   @override
@@ -39,6 +43,9 @@ class ChatRepositoryImpl implements ChatRepository {
 
   @override
   Stream<CaronaResumo> get caronaUpdates => socket.caronaUpdates;
+
+  @override
+  Stream<int> get membroRemovidoUpdates => socket.membroRemovidoUpdates;
 
   @override
   void desconectar() => socket.desconectar();

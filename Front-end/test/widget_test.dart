@@ -22,6 +22,7 @@ import 'package:test_tcc/domain/repositories/grupo_repository.dart';
 import 'package:test_tcc/domain/usecases/atualizar_foto_perfil_usecase.dart';
 import 'package:test_tcc/domain/usecases/atualizar_perfil_usecase.dart';
 import 'package:test_tcc/domain/usecases/criar_grupo_usecase.dart';
+import 'package:test_tcc/domain/usecases/excluir_grupo_usecase.dart';
 import 'package:test_tcc/domain/usecases/listar_grupos_usecase.dart';
 import 'package:test_tcc/domain/usecases/login_usecase.dart';
 import 'package:test_tcc/domain/usecases/logout_usecase.dart';
@@ -108,6 +109,9 @@ void main() {
           ProxyProvider<GrupoRepository, ListarGruposUseCase>(
             update: (_, repo, _) => ListarGruposUseCase(repo),
           ),
+          ProxyProvider<GrupoRepository, ExcluirGrupoUseCase>(
+            update: (_, repo, _) => ExcluirGrupoUseCase(repo),
+          ),
           ChangeNotifierProxyProvider5<LoginUseCase, RegisterUseCase,
               LogoutUseCase, AtualizarPerfilUseCase, AtualizarFotoPerfilUseCase,
               AuthController>(
@@ -156,18 +160,20 @@ void main() {
             create: (ctx) => CarroController(ctx.read<CarroRepository>()),
             update: (_, repo, previous) => previous ?? CarroController(repo),
           ),
-          ChangeNotifierProxyProvider3<ListarGruposUseCase, CriarGrupoUseCase,
-              SessionSocketService, GrupoController>(
+          ChangeNotifierProxyProvider4<ListarGruposUseCase, CriarGrupoUseCase,
+              ExcluirGrupoUseCase, SessionSocketService, GrupoController>(
             create: (ctx) => GrupoController(
               listar: ctx.read<ListarGruposUseCase>(),
               criar: ctx.read<CriarGrupoUseCase>(),
+              excluir: ctx.read<ExcluirGrupoUseCase>(),
               sessionSocket: ctx.read<SessionSocketService>(),
             ),
-            update: (_, listar, criar, sessionSocket, previous) =>
+            update: (_, listar, criar, excluir, sessionSocket, previous) =>
                 previous ??
                 GrupoController(
                   listar: listar,
                   criar: criar,
+                  excluir: excluir,
                   sessionSocket: sessionSocket,
                 ),
           ),

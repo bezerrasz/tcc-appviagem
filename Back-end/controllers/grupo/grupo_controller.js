@@ -202,4 +202,227 @@ async function adicionarMembro(req, res) {
   }
 }
 
-module.exports = { criar, listar, listarMembros, adicionarMembro };
+// Admin remove um membro comum do grupo. Bloqueia remover se o membro tiver
+// carona aberta no grupo (como motorista ou passageiro pendente/aprovado),
+// preservando o historico de caronas ja concluidas/canceladas.
+async function removerMembro(req, res) {
+  let t;
+  let idGrupo;
+  let idUsuario;
+  try {
+    idGrupo = Number(req.params.idGrupo);
+    if (!Number.isInteger(idGrupo) || idGrupo <= 0) {
+      throw AppError.validation('Grupo invalido.');
+    }
+    idUsuario = Number(req.params.idUsuario);
+    if (!Number.isInteger(idUsuario) || idUsuario <= 0) {
+      throw AppError.validation('Usuario invalido.');
+    }
+
+    t = await db.sequelize.transaction();
+
+    const grupo = await db.Grupo.findOne({
+      where: { idGrupo, ativo: true },
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+    if (!grupo) {
+      throw AppError.notFound('Grupo nao encontrado.');
+    }
+
+    const meuVinculo = await db.GrupoUsuario.findOne({
+      where: { idGrupo, idUsuario: req.user.idUsuario },
+      transaction: t,
+    });
+    if (!meuVinculo) {
+      throw AppError.forbidden('Voce nao e membro deste grupo.');
+    }
+    if (!meuVinculo.isAdm) {
+      throw AppError.forbidden('Apenas administradores podem remover membros.');
+    }
+    if (idUsuario === req.user.idUsuario) {
+      throw AppError.conflict(
+        'O administrador nao pode remover a si mesmo. Exclua o grupo se desejar encerra-lo.',
+      );
+    }
+
+    const alvo = await db.GrupoUsuario.findOne({
+      where: { idGrupo, idUsuario },
+      transaction: t,
+    });
+    if (!alvo) {
+      throw AppError.notFound('Membro nao encontrado neste grupo.');
+    }
+    if (alvo.isAdm) {
+      throw AppError.forbidden('Nao e possivel remover outro administrador do grupo.');
+    }
+
+    const { Op } = db.Sequelize;
+    const caronaAbertaMotorista = await db.Carona.count({
+      where: {
+        idGrupo,
+        idMotorista: idUsuario,
+        ativo: true,
+        status: security.CARONA_STATUS.ABERTA,
+      },
+      transaction: t,
+    });
+    if (caronaAbertaMotorista > 0) {
+      throw AppError.conflict(
+        'Este membro tem uma carona aberta neste grupo. Conclua ou cancele a carona antes de remove-lo.',
+      );
+    }
+
+    const caronaAbertaPassageiro = await db.CaronaUsuario.count({
+      where: {
+        idPassageiro: idUsuario,
+        status: {
+          [Op.in]: [
+            security.CARONA_PASSAGEIRO_STATUS.PENDENTE,
+            security.CARONA_PASSAGEIRO_STATUS.APROVADO,
+          ],
+        },
+      },
+      include: [
+        {
+          model: db.Carona,
+          as: 'carona',
+          required: true,
+          where: {
+            idGrupo,
+            ativo: true,
+            status: security.CARONA_STATUS.ABERTA,
+          },
+          attributes: [],
+        },
+      ],
+      transaction: t,
+    });
+    if (caronaAbertaPassageiro > 0) {
+      throw AppError.conflict(
+        'Este membro participa de uma carona aberta neste grupo. Encerre a carona ou remova-o dela primeiro.',
+      );
+    }
+
+    await alvo.destroy({ transaction: t });
+    await t.commit();
+  } catch (err) {
+    if (t && !t.finished) await t.rollback().catch(() => {});
+    if (err instanceof AppError) {
+      return res.status(err.httpStatus).json({
+        error: err.type,
+        message: err.message,
+        details: err.details,
+      });
+    }
+    console.error('[grupo_controller.removerMembro]', err);
+    return res.status(500).json({
+      error: 'INTERNAL',
+      message: 'Erro interno ao remover membro.',
+    });
+  }
+
+  // Notifica fora da transacao: tira o grupo da lista do removido, atualiza
+  // a aba Membros dos demais e desconecta o removido da sala do grupo.
+  const io = req.app.get('io');
+  if (io) {
+    io.to(`user:${idUsuario}`).emit('grupo:removido', { idGrupo, idUsuario });
+    io.to(`grupo:${idGrupo}`).emit('grupo:membro_removido', { idGrupo, idUsuario });
+    if (typeof io.in === 'function') {
+      io.in(`user:${idUsuario}`).socketsLeave(`grupo:${idGrupo}`);
+    }
+  }
+
+  return res.status(204).send();
+}
+
+// Admin exclui (desativa) o grupo. Usa soft-delete (ativo = false) para
+// preservar o historico financeiro e o extrato de caronas ja concluidas.
+// Bloqueia enquanto houver carona aberta no grupo.
+async function excluir(req, res) {
+  let t;
+  let idGrupo;
+  let idsMembros = [];
+  try {
+    idGrupo = Number(req.params.idGrupo);
+    if (!Number.isInteger(idGrupo) || idGrupo <= 0) {
+      throw AppError.validation('Grupo invalido.');
+    }
+
+    t = await db.sequelize.transaction();
+
+    const grupo = await db.Grupo.findOne({
+      where: { idGrupo, ativo: true },
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+    if (!grupo) {
+      throw AppError.notFound('Grupo nao encontrado.');
+    }
+
+    const meuVinculo = await db.GrupoUsuario.findOne({
+      where: { idGrupo, idUsuario: req.user.idUsuario },
+      transaction: t,
+    });
+    if (!meuVinculo) {
+      throw AppError.forbidden('Voce nao e membro deste grupo.');
+    }
+    if (!meuVinculo.isAdm) {
+      throw AppError.forbidden('Apenas administradores podem excluir o grupo.');
+    }
+
+    const caronasAbertas = await db.Carona.count({
+      where: {
+        idGrupo,
+        ativo: true,
+        status: security.CARONA_STATUS.ABERTA,
+      },
+      transaction: t,
+    });
+    if (caronasAbertas > 0) {
+      throw AppError.conflict(
+        'Este grupo possui carona aberta. Conclua ou cancele as caronas abertas antes de excluir o grupo.',
+      );
+    }
+
+    const membros = await db.GrupoUsuario.findAll({
+      where: { idGrupo },
+      attributes: ['idUsuario'],
+      transaction: t,
+    });
+    idsMembros = membros.map((m) => m.idUsuario);
+
+    grupo.ativo = false;
+    await grupo.save({ transaction: t });
+    await t.commit();
+  } catch (err) {
+    if (t && !t.finished) await t.rollback().catch(() => {});
+    if (err instanceof AppError) {
+      return res.status(err.httpStatus).json({
+        error: err.type,
+        message: err.message,
+        details: err.details,
+      });
+    }
+    console.error('[grupo_controller.excluir]', err);
+    return res.status(500).json({
+      error: 'INTERNAL',
+      message: 'Erro interno ao excluir grupo.',
+    });
+  }
+
+  const io = req.app.get('io');
+  if (io) {
+    io.to(`grupo:${idGrupo}`).emit('grupo:excluido', { idGrupo });
+    for (const uid of idsMembros) {
+      io.to(`user:${uid}`).emit('grupo:excluido', { idGrupo });
+    }
+    if (typeof io.in === 'function') {
+      io.in(`grupo:${idGrupo}`).socketsLeave(`grupo:${idGrupo}`);
+    }
+  }
+
+  return res.status(204).send();
+}
+
+module.exports = { criar, listar, listarMembros, adicionarMembro, removerMembro, excluir };

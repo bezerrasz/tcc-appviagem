@@ -11,6 +11,7 @@ import 'package:test_tcc/presentation/controllers/auth_controller.dart';
 import 'package:test_tcc/presentation/controllers/carro_controller.dart';
 import 'package:test_tcc/presentation/pages/perfil/carros_page.dart';
 import 'package:test_tcc/presentation/widgets/app_card.dart';
+import 'package:test_tcc/presentation/widgets/app_toast.dart';
 import 'package:test_tcc/presentation/widgets/status_badge.dart';
 import 'package:test_tcc/presentation/widgets/user_avatar.dart';
 
@@ -118,8 +119,10 @@ class _PerfilTabState extends State<PerfilTab> {
 
   void _feedback(bool ok, String sucesso, String? erro) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(ok ? sucesso : (erro ?? 'Não foi possível salvar.'))),
+    AppToast.mostrar(
+      context,
+      ok ? sucesso : (erro ?? 'Não foi possível salvar.'),
+      erro: !ok,
     );
   }
 

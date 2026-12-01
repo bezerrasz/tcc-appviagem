@@ -12,6 +12,9 @@ abstract class ChatRepository {
   /// Adiciona um usuário como membro (somente admin). Retorna o membro criado.
   Future<MembroGrupo> adicionarMembro(int idGrupo, int idUsuario);
 
+  /// Remove um membro comum do grupo (somente admin).
+  Future<void> removerMembro(int idGrupo, int idUsuario);
+
   Future<List<Mensagem>> historico(int idGrupo);
 
   Future<Mensagem> enviar(int idGrupo, String conteudo);
@@ -25,6 +28,9 @@ abstract class ChatRepository {
 
   /// Stream de caronas atualizadas (vagas/pedidos/status) da sala conectada.
   Stream<CaronaResumo> get caronaUpdates;
+
+  /// Stream de IDs de membros removidos da sala conectada.
+  Stream<int> get membroRemovidoUpdates;
 
   void desconectar();
 }

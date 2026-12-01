@@ -58,6 +58,66 @@ describe('grupos e chat', () => {
     const r = await api.req('GET', `/grupos/${idGrupo}/mensagens`, { token: dono.token });
     assert.deepEqual(r.body.map((m) => m.conteudo), ['1', '2', '3']);
   });
+
+  test('so admin remove membro; bloqueia auto-remocao e membro em carona aberta', async () => {
+    const dono = await api.criarUsuario('motorista');
+    await api.criarCarro(dono);
+    const membro = await api.criarUsuario('passageiro');
+    const outro = await api.criarUsuario('passageiro');
+    const idGrupo = await api.criarGrupo(dono, [membro, outro]);
+
+    // Nao-admin nao remove
+    const naoAdm = await api.req('DELETE', `/grupos/${idGrupo}/membros/${outro.id}`, { token: membro.token });
+    assert.equal(naoAdm.status, 403);
+
+    // Admin nao remove a si mesmo
+    const auto = await api.req('DELETE', `/grupos/${idGrupo}/membros/${dono.id}`, { token: dono.token });
+    assert.equal(auto.status, 409);
+
+    // Bloqueia se membro participa de carona aberta
+    const idCarona = await api.anunciar(dono, idGrupo);
+    await api.req('POST', `/caronas/${idCarona}/pedir`, { token: membro.token });
+    const emCarona = await api.req('DELETE', `/grupos/${idGrupo}/membros/${membro.id}`, { token: dono.token });
+    assert.equal(emCarona.status, 409);
+
+    // Depois de cancelar a carona, remove com sucesso e perde acesso ao grupo
+    await api.req('PATCH', `/caronas/${idCarona}/cancelar`, { token: dono.token });
+    const ok = await api.req('DELETE', `/grupos/${idGrupo}/membros/${membro.id}`, { token: dono.token });
+    assert.equal(ok.status, 204);
+
+    const semAcesso = await api.req('GET', `/grupos/${idGrupo}/mensagens`, { token: membro.token });
+    assert.equal(semAcesso.status, 403);
+
+    const membros = await api.req('GET', `/grupos/${idGrupo}/membros`, { token: dono.token });
+    assert.deepEqual(membros.body.map((m) => m.idUsuario).sort((a, b) => a - b), [dono.id, outro.id].sort((a, b) => a - b));
+  });
+
+  test('so admin exclui grupo; bloqueia com carona aberta e desativa apos encerrar', async () => {
+    const dono = await api.criarUsuario('motorista');
+    await api.criarCarro(dono);
+    const membro = await api.criarUsuario('passageiro');
+    const idGrupo = await api.criarGrupo(dono, [membro]);
+
+    // Nao-admin nao exclui
+    const naoAdm = await api.req('DELETE', `/grupos/${idGrupo}`, { token: membro.token });
+    assert.equal(naoAdm.status, 403);
+
+    // Bloqueia com carona aberta
+    const idCarona = await api.anunciar(dono, idGrupo);
+    const comCarona = await api.req('DELETE', `/grupos/${idGrupo}`, { token: dono.token });
+    assert.equal(comCarona.status, 409);
+
+    // Cancela a carona e exclui
+    await api.req('PATCH', `/caronas/${idCarona}/cancelar`, { token: dono.token });
+    const ok = await api.req('DELETE', `/grupos/${idGrupo}`, { token: dono.token });
+    assert.equal(ok.status, 204);
+
+    // Nao aparece mais na listagem nem permite acesso
+    const lista = await api.req('GET', '/grupos', { token: dono.token });
+    assert.equal(lista.body.some((g) => g.idGrupo === idGrupo), false);
+    const notFound = await api.req('GET', `/grupos/${idGrupo}/membros`, { token: dono.token });
+    assert.equal(notFound.status, 404);
+  });
 });
 
 describe('carros', () => {

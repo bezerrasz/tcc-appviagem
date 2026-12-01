@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:test_tcc/core/theme/app_colors.dart';
 import 'package:test_tcc/core/theme/app_spacing.dart';
 import 'package:test_tcc/core/theme/app_typography.dart';
+import 'package:test_tcc/data/datasources/session_socket_service.dart';
 import 'package:test_tcc/domain/entities/grupo.dart';
 import 'package:test_tcc/domain/repositories/chat_repository.dart';
 import 'package:test_tcc/presentation/controllers/auth_controller.dart';
@@ -11,6 +12,7 @@ import 'package:test_tcc/presentation/controllers/grupo_detalhe_controller.dart'
 import 'package:test_tcc/presentation/pages/grupos/criar_grupo_page.dart';
 import 'package:test_tcc/presentation/pages/grupos/grupo_detalhe_page.dart';
 import 'package:test_tcc/presentation/widgets/app_card.dart';
+import 'package:test_tcc/presentation/widgets/app_toast.dart';
 import 'package:test_tcc/presentation/widgets/state_views.dart';
 import 'package:test_tcc/presentation/widgets/status_badge.dart';
 
@@ -23,9 +25,7 @@ class GruposTab extends StatelessWidget {
       MaterialPageRoute(builder: (_) => const CriarGrupoPage()),
     );
     if (grupo == null || !context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Grupo "${grupo.nome}" criado!')),
-    );
+    AppToast.mostrar(context, 'Grupo "${grupo.nome}" criado!');
   }
 
   @override
@@ -119,6 +119,7 @@ class _GrupoCard extends StatelessWidget {
   void _abrir(BuildContext context) {
     // Captura as dependências do escopo autenticado antes de empurrar a rota.
     final repo = context.read<ChatRepository>();
+    final sessionSocket = context.read<SessionSocketService>();
     final userId = context.read<AuthController>().currentUser?.idUsuario;
     if (userId == null) return;
 
@@ -132,6 +133,7 @@ class _GrupoCard extends StatelessWidget {
             repo: repo,
             idGrupo: grupo.idGrupo,
             currentUserId: userId,
+            sessionSocket: sessionSocket,
           )..iniciar(),
           child: GrupoDetalhePage(grupo: grupo),
         ),
